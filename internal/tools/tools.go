@@ -73,7 +73,7 @@ func NewServer(d Deps) *mcp.Server {
 	}, d.typeText)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "vm_key",
-		Description: `Press a key or combination in a VM, such as "enter", "alt+f4", "win+r" or "ctrl+alt+delete". Returns the screen after it stopped changing.`,
+		Description: `Press a key or combination in a VM, such as "enter", "alt+f4", "win+r" or "ctrl+alt+delete". Letters and digits mean the key at that place on a US keyboard: with a German layout in the guest, "ctrl+y" arrives as Ctrl+Z. Returns the screen after it stopped changing.`,
 		Annotations: input,
 	}, d.key)
 	mcp.AddTool(s, &mcp.Tool{
@@ -133,13 +133,18 @@ func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screens
 }
 
 type typeIn struct {
-	VM   string `json:"vm" jsonschema:"VM name or ID"`
-	Text string `json:"text" jsonschema:"printable ASCII text, up to 1000 characters"`
+	VM     string `json:"vm" jsonschema:"VM name or ID"`
+	Text   string `json:"text" jsonschema:"printable ASCII text, up to 1000 characters"`
+	Layout string `json:"layout,omitempty" jsonschema:"us or jp: press the keys of this layout instead of sending characters; for Linux guests set the layout of the guest, default us; leave it out for Windows"`
 }
 
 func (d Deps) typeText(ctx context.Context, _ *mcp.CallToolRequest, in typeIn) (*mcp.CallToolResult, any, error) {
-	req := worker.Request{Op: "type", Text: in.Text}
-	return d.input(ctx, "vm_type", in.VM, fmt.Sprintf("%d characters", len(in.Text)), req, checkText(in.Text))
+	invalid := checkText(in.Text)
+	if invalid == nil && in.Layout != "" && in.Layout != "us" && in.Layout != "jp" {
+		invalid = errors.New("unknown layout; use us or jp, or leave it out")
+	}
+	req := worker.Request{Op: "type", Text: in.Text, Layout: in.Layout}
+	return d.input(ctx, "vm_type", in.VM, fmt.Sprintf("%d characters", len(in.Text)), req, invalid)
 }
 
 func checkText(s string) error {

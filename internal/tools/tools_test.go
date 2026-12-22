@@ -114,6 +114,7 @@ func TestRefused(t *testing.T) {
 		"screenshot of another VM":      {allowed, "vm_screenshot", map[string]any{"vm": "id-2"}},
 		"new line":                      {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\n"}},
 		"not ASCII":                     {allowed, "vm_type", map[string]any{"vm": "lab", "text": "あ"}},
+		"unknown layout":                {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a", "layout": "de"}},
 		"empty text":                    {allowed, "vm_type", map[string]any{"vm": "lab", "text": ""}},
 		"long text":                     {allowed, "vm_type", map[string]any{"vm": "lab", "text": strings.Repeat("a", maxText+1)}},
 		"unknown key":                   {allowed, "vm_key", map[string]any{"vm": "lab", "key": "nope"}},

@@ -10,6 +10,8 @@ internal sealed class Request
     /// <summary>VM ID (GUID). Names are resolved by the front end, which also enforces the allowlist.</summary>
     public string? Vm { get; set; }
     public string? Text { get; set; }
+    /// <summary>Keyboard layout for typing with key presses. Empty lets the worker choose.</summary>
+    public string? Layout { get; set; }
     public string? Checkpoint { get; set; }
     public uint[]? Modifiers { get; set; }
     public uint Key { get; set; }

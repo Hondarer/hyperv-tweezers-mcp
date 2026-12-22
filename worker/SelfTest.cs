@@ -45,6 +45,21 @@ internal static class SelfTest
             HyperV.CheckpointId("Microsoft:0CF90289-2A83-40CF-A4FF-A6897207CF17") == "0cf90289-2a83-40cf-a4ff-a6897207cf17"
             && HyperV.CheckpointId("\\\\HOST\\root\\virtualization\\v2:Msvm_VirtualSystemSettingData.InstanceID=\"Microsoft:0CF90289-2A83-40CF-A4FF-A6897207CF17\"") == "0cf90289-2a83-40cf-a4ff-a6897207cf17"
             && HyperV.CheckpointId(null) is null);
+        ok &= Check("key presses", () =>
+        {
+            var ascii = string.Concat(Enumerable.Range(0x20, 0x5F).Select(i => (char)i));
+            return HyperV.KeyPresses(ascii, "us").Count == ascii.Length && HyperV.KeyPresses(ascii, "jp").Count == ascii.Length
+                && HyperV.KeyPresses("a", "us") is [[0x1E, 0x9E]]
+                && HyperV.KeyPresses("@_", "us") is [[0x2A, 0x03, 0x83, 0xAA], [0x2A, 0x0C, 0x8C, 0xAA]]
+                && HyperV.KeyPresses("@_", "jp") is [[0x1A, 0x9A], [0x2A, 0x73, 0xF3, 0xAA]];
+        });
+        ok &= Check("guest kernel", () =>
+        {
+            static string Item(string data) =>
+                "<INSTANCE CLASSNAME=\"Msvm_KvpExchangeDataItem\"><PROPERTY NAME=\"Data\" TYPE=\"string\"><VALUE>" + data +
+                "</VALUE></PROPERTY><PROPERTY NAME=\"Name\" TYPE=\"string\"><VALUE>OSPlatformId</VALUE></PROPERTY></INSTANCE>";
+            return HyperV.IsOpenSource([Item("129")]) && !HyperV.IsOpenSource([Item("2")]) && !HyperV.IsOpenSource([]);
+        });
         ok &= Check("JSON", () =>
         {
             var request = JsonSerializer.Deserialize("""{"id":7,"op":"keys","modifiers":[91],"key":82}""", ProtocolJson.Default.Request);

@@ -3,7 +3,7 @@
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 2
+const ProtocolVersion = 3
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
@@ -11,6 +11,7 @@ type Request struct {
 	Op         string   `json:"op"`
 	VM         string   `json:"vm,omitempty"`
 	Text       string   `json:"text,omitempty"`
+	Layout     string   `json:"layout,omitempty"`
 	Checkpoint string   `json:"checkpoint,omitempty"`
 	Modifiers  []uint32 `json:"modifiers,omitempty"`
 	Key        uint32   `json:"key,omitempty"`

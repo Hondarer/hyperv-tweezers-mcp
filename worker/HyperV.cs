@@ -16,6 +16,9 @@ internal sealed partial class HyperV
     private const int PollMs = 100;
     // One step of the wheel (WHEEL_DELTA). The guest ignores smaller values without an error.
     private const int WheelStep = 120;
+    private const int WheelStepMs = 10;
+    // Linux drops a second click that comes within a few milliseconds, as if the button bounced.
+    private const int DoubleClickMs = 100;
     private const uint JobStarted = 4096;
     private const ushort StateRunning = 2;
     private const ushort StateOff = 3;
@@ -101,13 +104,6 @@ internal sealed partial class HyperV
         return true;
     }
 
-    public void TypeText(string vm, string text)
-    {
-        using var system = Running(vm);
-        using var keyboard = Device(system, "Msvm_Keyboard");
-        Invoke(keyboard, "TypeText", ("asciiText", text));
-    }
-
     public void PressKeys(string vm, uint[] modifiers, uint key)
     {
         using var system = Running(vm);
@@ -157,13 +153,21 @@ internal sealed partial class HyperV
                 break;
             case "double_click":
                 Invoke(mouse, "ClickButton", ("buttonIndex", 1u));
+                Thread.Sleep(DoubleClickMs);
                 Invoke(mouse, "ClickButton", ("buttonIndex", 1u));
                 break;
             case "right_click":
                 Invoke(mouse, "ClickButton", ("buttonIndex", 2u));
                 break;
             case "scroll":
-                Invoke(mouse, "SetScrollPosition", ("scrollPositionDelta", delta * WheelStep));
+                // Step by step, as a wheel turns: some Linux programs ignore the first event after the pointer
+                // entered their window, which would otherwise be the whole distance.
+                for (int i = 0; i < Math.Abs(delta); i++)
+                {
+                    if (i > 0)
+                        Thread.Sleep(WheelStepMs);
+                    Invoke(mouse, "SetScrollPosition", ("scrollPositionDelta", Math.Sign(delta) * WheelStep));
+                }
                 break;
             default:
                 throw new OperationException($"unknown mouse action: {action}");

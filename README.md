@@ -66,9 +66,11 @@ An agent that can accept UAC prompts has administrator rights in the VM.
 | Resolutions of 1366x768 and 1920x1080 | Verified | Same as above |
 | `vm_exec` with a local administrator, including Japanese output, exit codes, errors and the time limit | Verified | Same as above |
 | Power, and creating, applying and deleting standard checkpoints | Verified | Same as above |
-| Production checkpoints | Unverified | None |
-| While an enhanced session is connected | Unverified | None |
-| Guests with a keyboard layout other than Japanese, Linux guests, Windows Server hosts | Unverified | None |
+| Creating and applying production checkpoints of a running VM | Verified | Same as above |
+| English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
+| While an enhanced session is connected | Verified | Same as above. See the limitations |
+| Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
+| Other Linux distributions and Wayland, Windows Server hosts | Unverified | None |
 
 Table: Verified scope
 
@@ -76,6 +78,9 @@ Table: Verified scope
 
 - Windows x64 hosts only, and only VMs on the same host.
 - Text that is not ASCII cannot be typed.
+- Linux guests cannot receive characters from Hyper-V, so `vm_type` presses keys there. It assumes the US layout; for the Japanese one, set `layout` to `jp`. With other layouts, some characters come out wrong.
+- `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
+- While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
 - Copying files to and from the guest is not provided.
 
@@ -143,9 +148,11 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 | 1366x768 と 1920x1080 の解像度 | 検証済 | 同上 |
 | ローカルの管理者での `vm_exec` (日本語の出力、終了コード、エラー、時間切れを含む) | 検証済 | 同上 |
 | 電源の操作と、標準チェックポイントの作成、適用、削除 | 検証済 | 同上 |
-| 運用チェックポイント | 未検証 | なし |
-| 拡張セッションの接続中 | 未検証 | なし |
-| 日本語以外のキーボード配列のゲスト、Linux ゲスト、Windows Server ホスト | 未検証 | なし |
+| 稼働中の VM での運用チェックポイントの作成と適用 | 検証済 | 同上 |
+| ゲストの英語配列とドイツ語配列 | 検証済 | 同上。`vm_type` で印字可能な ASCII 文字をすべて確認 |
+| 拡張セッションの接続中 | 検証済 | 同上。制限を参照 |
+| Linux ゲストの画面、キー、文字列、マウス、電源、標準チェックポイント | 検証済 | 同じホスト。Debian 13 ライブ版 (Xfce)、第 2 世代。GRUB と文字コンソールも確認。文字列は英語配列と日本語配列で確認 |
+| ほかの Linux ディストリビューションと Wayland、Windows Server ホスト | 未検証 | なし |
 
 Table: 検証済みの範囲
 
@@ -153,6 +160,9 @@ Table: 検証済みの範囲
 
 - Windows x64 のホスト専用で、同じホストの VM だけを扱います。
 - ASCII 以外の文字は入力できません。
+- Linux ゲストは Hyper-V から文字を受け取れないため、`vm_type` はキー操作で入力します。英語配列を前提にするので、日本語配列なら `layout` に `jp` を指定します。ほかの配列では、一部の文字が正しく入りません。
+- `vm_key` は、英語配列でその英字や数字がある位置のキーを押します。ゲストがドイツ語配列の場合、`ctrl+y` は Ctrl+Z として届きます。
+- だれかが拡張セッションを使っている間、ツールが表示、操作するのはコンソールです。コンソールにはロック画面が出ていて、拡張セッションのデスクトップは見えません。コンソール側でサインインすると、拡張セッションは切断されます。
 - `vm_exec` が使えるのは Windows ゲストだけです。コンソールの文字コードと異なる UTF-8 を出力するプログラムでは、文字化けすることがあります。
 - ゲストとのファイルのコピーは提供していません。
 
