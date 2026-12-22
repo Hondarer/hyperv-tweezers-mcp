@@ -1,0 +1,61 @@
+using System.Management;
+using System.Text.Json;
+
+namespace Tweezers.Worker;
+
+/// <summary>
+/// Checks, without Hyper-V, what trimming can break in the published exe: a WMI query, a method call that
+/// returns a byte array (as the screen does), and the JSON protocol.
+/// </summary>
+internal static class SelfTest
+{
+    public static int Run()
+    {
+        bool ok = Check("WMI query", () =>
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\cimv2", "SELECT Version FROM Win32_OperatingSystem");
+            using var results = searcher.Get();
+            return results.Count == 1;
+        });
+        ok &= Check("WMI method with a byte array", () =>
+        {
+            using var registry = new ManagementClass(@"root\default", "StdRegProv", null);
+            using var input = registry.GetMethodParameters("GetBinaryValue");
+            input["hDefKey"] = 0x80000002u; // HKEY_LOCAL_MACHINE
+            input["sSubKeyName"] = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+            input["sValueName"] = "DigitalProductId";
+            using var output = registry.InvokeMethod("GetBinaryValue", input, null);
+            return Convert.ToUInt32(output["ReturnValue"]) == 0 && output["uValue"] is byte[] { Length: > 0 };
+        });
+        ok &= Check("screen data", () =>
+        {
+            var pixels = HyperV.Pixels([0, 0, 0, 8, 1, 2, 3, 4], 2, 1);
+            var a = new Screen { Width = 2, Height = 1, Rgb565 = pixels };
+            return pixels is [1, 2, 3, 4] && HyperV.SameScreen(a, a);
+        });
+        ok &= Check("JSON", () =>
+        {
+            var request = JsonSerializer.Deserialize("""{"id":7,"op":"keys","modifiers":[91],"key":82}""", ProtocolJson.Default.Request);
+            var line = JsonSerializer.Serialize(new Response { Id = 7, Screen = new Screen { Rgb565 = [1] } }, ProtocolJson.Default.Response);
+            return request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82 } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
+        });
+        return ok ? 0 : 1;
+    }
+
+    private static bool Check(string name, Func<bool> test)
+    {
+        string result;
+        bool ok = false;
+        try
+        {
+            ok = test();
+            result = ok ? "ok" : "FAIL";
+        }
+        catch (Exception e)
+        {
+            result = $"FAIL {e.GetType().Name}: {e.Message}";
+        }
+        Console.WriteLine($"{name}: {result}");
+        return ok;
+    }
+}

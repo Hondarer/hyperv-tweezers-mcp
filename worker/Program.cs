@@ -1,0 +1,82 @@
+// tweezers-worker runs Hyper-V operations for tweezers. It reads one JSON request per line from standard
+// input and writes one JSON response per line to standard output, in order, until standard input ends.
+// It does not decide what is allowed: the front end checks the allowlist before it sends a request.
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Tweezers.Worker;
+
+const int ProtocolVersion = 1;
+
+if (args is ["--self-test"])
+    return SelfTest.Run();
+if (args.Length != 0)
+{
+    Console.Error.WriteLine("usage: tweezers-worker [--self-test]\n\nStarted by tweezers; not for direct use.");
+    return 2;
+}
+
+var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+using var input = new StreamReader(Console.OpenStandardInput(), utf8);
+using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
+var hyperv = new HyperV();
+
+while (input.ReadLine() is { } line)
+{
+    var response = new Response();
+    try
+    {
+        var request = JsonSerializer.Deserialize(line, ProtocolJson.Default.Request)
+            ?? throw new OperationException("empty request");
+        response.Id = request.Id;
+        Handle(request, response);
+    }
+    catch (OperationException e)
+    {
+        response.Error = e.Message;
+    }
+    catch (Exception e) when (e is ManagementException or UnauthorizedAccessException or COMException)
+    {
+        response.Error = $"WMI error: {e.Message.Trim()} (the user must be in Hyper-V Administrators or Administrators)";
+    }
+    catch (Exception e)
+    {
+        // The message of a JSON error can quote the request, which may hold typed text.
+        response.Error = $"internal error: {e.GetType().Name}";
+    }
+    output.WriteLine(JsonSerializer.Serialize(response, ProtocolJson.Default.Response));
+}
+return 0;
+
+void Handle(Request r, Response response)
+{
+    switch (r.Op)
+    {
+        case "hello":
+            response.Hello = new Hello { Protocol = ProtocolVersion };
+            break;
+        case "list":
+            response.Vms = hyperv.List();
+            break;
+        case "screen":
+            response.Screen = hyperv.Capture(Vm(r), r.SettleMs, r.TimeoutMs);
+            break;
+        case "type":
+            hyperv.TypeText(Vm(r), r.Text ?? "");
+            break;
+        case "keys":
+            hyperv.PressKeys(Vm(r), r.Modifiers ?? [], r.Key);
+            break;
+        case "ctrl_alt_del":
+            hyperv.CtrlAltDel(Vm(r));
+            break;
+        case "mouse":
+            hyperv.Mouse(Vm(r), r.Action ?? "", r.X, r.Y, r.Delta);
+            break;
+        default:
+            throw new OperationException($"unknown operation: {r.Op}");
+    }
+}
+
+static string Vm(Request r) => r.Vm ?? throw new OperationException("vm is required");

@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Build tweezers
+        run: go build -trimpath -o dist/tweezers.exe ./cmd/tweezers
+      # The .NET 10 SDK is part of the windows-latest image.
+      - name: Publish the worker
+        run: dotnet publish worker/tweezers-worker.csproj -c Release -o dist
+      # Trimming mistakes appear only when the published exe runs.
+      - name: Self-test of the trimmed worker
+        run: ./dist/tweezers-worker.exe --self-test

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RootNamespace>Tweezers.Worker</RootNamespace>
+    <AssemblyName>tweezers-worker</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- System.Management uses built-in COM, which trimming turns off by default. -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- Only System.Management is known to raise trim warnings; it is kept whole below. "make worker-test"
+         runs the published exe, because a trimming mistake shows up at run time only. -->
+    <WarningsNotAsErrors>IL2026;IL2057;IL2067;IL2072;IL2075;IL2077;IL2104</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.0" />
+    <TrimmerRootAssembly Include="System.Management" />
+  </ItemGroup>
+
+</Project>

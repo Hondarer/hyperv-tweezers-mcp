@@ -1,0 +1,173 @@
+package tools
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/audit"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
+)
+
+type fake struct{ calls []worker.Request }
+
+func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
+	f.calls = append(f.calls, req)
+	switch req.Op {
+	case "list":
+		return &worker.Response{VMs: []worker.VM{{ID: "id-1", Name: "lab", State: "running"}, {ID: "id-2", Name: "prod", State: "running"}}}, nil
+	case "screen":
+		return &worker.Response{Screen: &worker.Screen{Width: 1, Height: 1, RGB565: []byte{0, 0}, Settled: true}}, nil
+	}
+	return &worker.Response{}, nil
+}
+
+// inputs returns the operations sent other than list and screen.
+func (f *fake) inputs() []worker.Request {
+	return slices.DeleteFunc(slices.Clone(f.calls), func(r worker.Request) bool { return r.Op == "list" || r.Op == "screen" })
+}
+
+func connect(t *testing.T, d Deps) *mcp.ClientSession {
+	t.Helper()
+	ct, st := mcp.NewInMemoryTransports()
+	if _, err := NewServer(d).Connect(t.Context(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+func call(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) (*mcp.CallToolResult, string) {
+	t.Helper()
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", tool, err)
+	}
+	text := ""
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			text += tc.Text
+		}
+	}
+	return res, text
+}
+
+func TestListHidesOtherVMs(t *testing.T) {
+	cs := connect(t, Deps{Worker: &fake{}, Policy: policy.Policy{AllowVMs: []string{"lab"}}})
+	_, text := call(t, cs, "vm_list", nil)
+	if !strings.Contains(text, `"lab"`) || strings.Contains(text, "prod") || !strings.Contains(text, `"hidden":1`) {
+		t.Errorf("vm_list: %s", text)
+	}
+}
+
+func TestInput(t *testing.T) {
+	f := &fake{}
+	cs := connect(t, Deps{Worker: f, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}})
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"vm_type", map[string]any{"vm": "lab", "text": "a~ "}},
+		{"vm_key", map[string]any{"vm": "lab", "key": "win+r"}},
+		{"vm_key", map[string]any{"vm": "ID-1", "key": "ctrl+alt+delete"}},
+		{"vm_mouse", map[string]any{"vm": "lab", "x": 3, "y": 4, "action": "scroll", "scroll": -2}},
+	} {
+		res, text := call(t, cs, c.tool, c.args)
+		if res.IsError || len(res.Content) != 2 {
+			t.Errorf("%s: %s", c.tool, text)
+		}
+	}
+	want := []string{"type", "keys", "ctrl_alt_del", "mouse"}
+	got := f.inputs()
+	if len(got) != len(want) {
+		t.Fatalf("operations: %+v", got)
+	}
+	for i, r := range got {
+		if r.Op != want[i] || r.VM != "id-1" {
+			t.Errorf("operation %d: %+v", i, r)
+		}
+	}
+}
+
+func TestRefused(t *testing.T) {
+	allowed := policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}
+	viewOnly := policy.Policy{AllowVMs: []string{"lab"}}
+	for name, c := range map[string]struct {
+		p    policy.Policy
+		tool string
+		args map[string]any
+	}{
+		"type while input is disabled":  {viewOnly, "vm_type", map[string]any{"vm": "lab", "text": "a"}},
+		"key while input is disabled":   {viewOnly, "vm_key", map[string]any{"vm": "lab", "key": "enter"}},
+		"mouse while input is disabled": {viewOnly, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "click"}},
+		"type to another VM":            {allowed, "vm_type", map[string]any{"vm": "prod", "text": "a"}},
+		"screenshot of another VM":      {allowed, "vm_screenshot", map[string]any{"vm": "id-2"}},
+		"new line":                      {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\n"}},
+		"not ASCII":                     {allowed, "vm_type", map[string]any{"vm": "lab", "text": "あ"}},
+		"empty text":                    {allowed, "vm_type", map[string]any{"vm": "lab", "text": ""}},
+		"long text":                     {allowed, "vm_type", map[string]any{"vm": "lab", "text": strings.Repeat("a", maxText+1)}},
+		"unknown key":                   {allowed, "vm_key", map[string]any{"vm": "lab", "key": "nope"}},
+		"unknown action":                {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "drag"}},
+		"scroll without steps":          {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "scroll"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{}
+			res, text := call(t, connect(t, Deps{Worker: f, Policy: c.p}), c.tool, c.args)
+			if !res.IsError {
+				t.Errorf("accepted: %s", text)
+			}
+			for _, r := range f.calls {
+				if r.Op != "list" {
+					t.Errorf("the worker was called: %+v", r)
+				}
+			}
+		})
+	}
+}
+
+func TestAuditHidesText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	l, err := audit.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	cs := connect(t, Deps{Worker: &fake{}, Audit: l, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}})
+	call(t, cs, "vm_type", map[string]any{"vm": "lab", "text": "s3cret"})
+	call(t, cs, "vm_type", map[string]any{"vm": "lab", "text": "s3cret\n"})
+	call(t, cs, "vm_key", map[string]any{"vm": "lab", "key": "s3cret"})
+	call(t, cs, "vm_key", map[string]any{"vm": "lab", "key": "enter"})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n"); n != 4 {
+		t.Errorf("%d records, want 4", n)
+	}
+	if strings.Contains(string(data), "s3cret") || !strings.Contains(string(data), "6 characters") {
+		t.Errorf("audit log: %s", data)
+	}
+}
+
+func TestNoInputWithoutAudit(t *testing.T) {
+	l, err := audit.Open(filepath.Join(t.TempDir(), "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close() // every write fails from here on
+	f := &fake{}
+	cs := connect(t, Deps{Worker: f, Audit: l, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}})
+	if res, _ := call(t, cs, "vm_key", map[string]any{"vm": "lab", "key": "enter"}); !res.IsError || len(f.inputs()) != 0 {
+		t.Errorf("input was sent without a record: %+v", f.inputs())
+	}
+}
