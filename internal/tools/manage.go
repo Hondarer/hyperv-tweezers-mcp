@@ -19,7 +19,8 @@ const (
 	manageTimeoutMs    = 300000 // for power and checkpoint operations
 	defaultExecSeconds = 60
 	maxExecSeconds     = 600
-	maxScript          = 100000
+	maxScript          = 100000 // bytes
+	maxName            = 100    // characters of a checkpoint name
 )
 
 // ExecFunc runs a script in the guest with the stored credential of the VM.
@@ -108,8 +109,8 @@ type checkpointCreateIn struct {
 
 func (d Deps) checkpointCreate(ctx context.Context, _ *mcp.CallToolRequest, in checkpointCreateIn) (*mcp.CallToolResult, checkpointsOut, error) {
 	var invalid error
-	if n := utf8.RuneCountInString(in.Name); n == 0 || n > 100 {
-		invalid = errors.New("the name must have 1 to 100 characters")
+	if n := utf8.RuneCountInString(in.Name); n == 0 || n > maxName {
+		invalid = fmt.Errorf("the name must have 1 to %d characters", maxName)
 	}
 	rec := audit.Record{Tool: "vm_checkpoint_create", VM: in.VM}
 	res, err := d.manage(ctx, policy.Checkpoint, &rec, invalid, worker.Request{Op: "checkpoint_create", Text: in.Name})

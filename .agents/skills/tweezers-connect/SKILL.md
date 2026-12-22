@@ -1,0 +1,119 @@
+---
+name: tweezers-connect
+description: Set up or check tweezers (an MCP server that operates Hyper-V virtual machines from the Windows host) and prepare the command that registers it with an agent. Use for requests such as "set up tweezers for my test VM", "let the agent operate this Hyper-V VM", "register tweezers with Claude Code", "allow tweezers to run PowerShell in the VM", or "tweezers does not find my VM".
+---
+
+# Preparing a tweezers connection
+
+Check the requirements on the Hyper-V host, agree with the user on the VMs and permissions, prepare the registration command, and check the connection. Run everything on the Windows host, in PowerShell.
+
+## Rules
+
+- Propose only the permissions that the purpose needs. Do not add an `--allow-*` option, or a VM, that the user did not confirm.
+- Never ask for the password of a guest, and never put one in the conversation, a file or a command line. The user runs `tweezers credential set` in their own terminal.
+- Do not start, stop or change a VM in this skill, and do not elevate. If a step needs an administrator, show the command and let the user run it.
+- Do not register tweezers or change the settings of an agent without the user's consent.
+
+## Procedure
+
+### Find the executables
+
+`tweezers.exe` and `tweezers-worker.exe` must be in the same folder and come from the same release.
+
+1. Look where the user says they are, then in `dist/` of the repository.
+2. If they are missing, ask the user to choose: download the zip from the [releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases), or build them with `make build` in the repository (needs Go 1.26 or later, the .NET 10 SDK and GNU Make).
+3. After a download, compare the hash with `SHA256SUMS` before extracting.
+4. Check that it runs:
+
+```powershell
+& 'C:\path\to\tweezers.exe' version
+```
+
+Use a folder that stays. An agent that uses tweezers keeps the files open, so they cannot be replaced while it runs.
+
+### Check the membership
+
+The user must be in Hyper-V Administrators (`S-1-5-32-578`) or run the agent elevated as a member of Administrators.
+
+```powershell
+whoami /groups | Select-String 'S-1-5-32-578'
+```
+
+If this prints nothing, recommend Hyper-V Administrators, because no elevation is needed then. The user runs this as administrator and signs in again:
+
+```powershell
+Add-LocalGroupMember -SID 'S-1-5-32-578' -Member 'DOMAIN\user'
+```
+
+### Agree on the VM
+
+Show the VMs, and ask which ones the agent may use:
+
+```powershell
+Get-VM | Select-Object Name, Id, State
+```
+
+- Recommend a VM for testing that may break or that can be restored.
+- Use the ID instead of the name if several VMs share the name. An ID also keeps working after the VM is renamed.
+
+### Agree on the permissions
+
+Ask what the agent shall do, and propose the options for it.
+
+Table: Permissions
+
+| Purpose | Option | Tell the user |
+| --- | --- | --- |
+| Look at the screen | none | What the screen shows is passed to the agent. |
+| Use the keyboard and mouse | `--allow-input` | The agent can accept UAC prompts, which gives it administrator rights in the VM. |
+| Start and stop the VM | `--allow-power` | Turning off loses unsaved data. |
+| Create, apply and delete checkpoints | `--allow-checkpoint` | Applying one loses the current state of the VM. It needs `--allow-power` too, to stop the VM first. |
+| Run PowerShell in a Windows guest | `--allow-exec` | Scripts run with the rights of the stored account. |
+
+Offer `--audit-log FILE` to record the tool calls. Its folder must exist.
+
+### Store the account
+
+Only for `--allow-exec`. Ask the user to run this in their own terminal and to tell you when it is done:
+
+```powershell
+& 'C:\path\to\tweezers.exe' credential set my-test-vm
+```
+
+Recommend an account that is valid only in this VM. `tweezers credential list` shows the VMs and user names without the passwords.
+
+### Prepare the registration
+
+For Claude Code, show this command with the agreed options, and run it if the user agrees:
+
+```powershell
+claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+```
+
+For other agents, set the path of `tweezers.exe` as the command and the rest as the arguments of an MCP server on standard input and output. See the [User Guide](../../../docs/en/user-guide.md#registering-with-an-agent) for VS Code.
+
+Put names and paths with spaces in quotes. If tweezers is registered already, show the present registration and what changes.
+
+### Check the connection
+
+The agent loads a new server when it starts, so the user may have to start it again. Then:
+
+1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others.
+2. If the VM is running, call `vm_screenshot` once.
+3. Read `tweezers_help` before operating the VM.
+
+Report the registered command, the VMs, the permissions, and what was not checked.
+
+## If something fails
+
+Table: Failures
+
+| Message | Remedy |
+| --- | --- |
+| `the user must be in Hyper-V Administrators or Administrators` | Check the membership, and that the user signed in again after the change. |
+| `the worker was not found` | Put both executables in the same folder. |
+| `the protocol versions differ` | Take both executables from the same release. |
+| `does not exist or is not allowed` | Compare the name in the registration with `Get-VM`. |
+| `this is disabled` | The option in the message is missing. Ask the user before adding it. |
+
+For more, see [Troubleshooting](../../../docs/en/user-guide.md#troubleshooting) and the [Operations Guide](../../../docs/en/operations.md).

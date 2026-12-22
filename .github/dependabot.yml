@@ -1,0 +1,16 @@
+# Weekly updates for Go modules, GitHub Actions and the NuGet packages of the worker.
+# Pull requests are reviewed by a person and are not merged automatically.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "nuget"
+    directory: "/worker"
+    schedule:
+      interval: "weekly"

@@ -2,6 +2,8 @@
 //
 //	tweezers --mcp --allow-vm NAME [--allow-input] [--allow-power] [--allow-checkpoint] [--allow-exec]
 //
+// The exit code is 0 for success and help, 1 for a failure and 2 for wrong usage.
+//
 // Standard output carries MCP JSON-RPC only; diagnostics go to standard error.
 package main
 
@@ -27,14 +29,34 @@ import (
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
-const usage = `usage: tweezers --mcp --allow-vm NAME [options]
-       tweezers credential set|delete|list    guest accounts for vm_exec
+const synopsis = `usage: tweezers --mcp --allow-vm NAME [options]
+       tweezers credential set|delete|list
        tweezers version
+       tweezers help [COMMAND]
+`
 
+const about = `
 tweezers is an MCP server on standard input and output that operates Hyper-V virtual machines
 from the host. The user must be in Hyper-V Administrators or Administrators.
 
-Options:
+commands:
+  credential  store, delete or list the guest accounts for vm_exec
+  version     print the version
+
+Run 'tweezers help COMMAND' for help with a command.
+
+exit codes:
+  0  success, or help was printed
+  1  the operation failed
+  2  wrong usage
+
+options:
+`
+
+const versionUsage = `usage: tweezers version
+       tweezers --version
+
+Prints the version.
 `
 
 func main() {
@@ -51,14 +73,11 @@ type options struct {
 	auditLog string
 }
 
-func parse(args []string, stderr io.Writer) (options, error) {
+// parse reads the options of the server. It returns the flags too, which print the list of options.
+func parse(args []string) (options, *flag.FlagSet, error) {
 	var o options
 	fs := flag.NewFlagSet("tweezers", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		fmt.Fprint(stderr, usage)
-		fs.PrintDefaults()
-	}
+	fs.SetOutput(io.Discard) // run prints errors and the help
 	fs.BoolVar(&o.mcp, "mcp", false, "serve MCP over standard input and output")
 	fs.Func("allow-vm", "allow the VM with this `name or ID` (repeatable; without it no VM can be used)", func(s string) error {
 		if s == "" {
@@ -73,34 +92,75 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running PowerShell in the VMs with the accounts of \"tweezers credential\"")
 	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text and scripts are not recorded)")
 	fs.StringVar(&o.worker, "worker", "", "`path` of tweezers-worker.exe (default: next to tweezers.exe)")
-	if err := fs.Parse(args); err != nil {
-		return o, err
+	err := fs.Parse(args)
+	switch {
+	case err != nil:
+	case len(args) == 0:
+		err = errors.New("give --mcp to serve MCP, or a command")
+	case fs.NArg() != 0 && fs.NArg() == len(args):
+		err = fmt.Errorf("unknown command %q", fs.Arg(0))
+	case fs.NArg() != 0:
+		err = fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	case !o.mcp:
+		err = errors.New("--mcp is required to serve MCP")
 	}
-	if fs.NArg() != 0 || !o.mcp {
-		fs.Usage()
-		return o, errors.New("wrong usage")
-	}
-	return o, nil
+	return o, fs, err
+}
+
+func isHelp(arg string) bool {
+	return arg == "help" || arg == "-h" || arg == "-help" || arg == "--help"
+}
+
+func printHelp(w io.Writer, fs *flag.FlagSet) {
+	fmt.Fprint(w, synopsis, about)
+	fs.SetOutput(w)
+	fs.PrintDefaults()
+}
+
+// failUsage prints what is wrong and the short usage, and returns the exit code.
+func failUsage(stderr io.Writer, command, synopsis, message string) int {
+	fmt.Fprintf(stderr, "%s: %s\n%sRun '%s --help' for help.\n", command, message, synopsis, command)
+	return 2
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		fmt.Fprintln(stdout, version.Version)
-		return 0
+	// "help COMMAND" is the same as "COMMAND --help".
+	if len(args) > 1 && isHelp(args[0]) {
+		args = []string{args[1], "--help"}
 	}
-	if len(args) > 0 && args[0] == "credential" {
-		return credentialMain(args[1:], stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "credential":
+			return credentialMain(args[1:], stdout, stderr)
+		case "version", "--version":
+			return versionMain(args[1:], stdout, stderr)
+		case "help":
+			args = []string{"--help"}
+		}
 	}
-	o, err := parse(args, stderr)
+	o, fs, err := parse(args)
 	if errors.Is(err, flag.ErrHelp) {
+		printHelp(stdout, fs)
 		return 0
 	}
 	if err != nil {
-		return 2
+		return failUsage(stderr, "tweezers", synopsis, err.Error())
 	}
 	if err := serve(o); err != nil {
 		log.Print(err)
 		return 1
+	}
+	return 0
+}
+
+func versionMain(args []string, stdout, stderr io.Writer) int {
+	switch {
+	case len(args) == 0:
+		fmt.Fprintln(stdout, version.Version)
+	case isHelp(args[0]):
+		fmt.Fprint(stdout, versionUsage)
+	default:
+		return failUsage(stderr, "tweezers version", "usage: tweezers version\n", fmt.Sprintf("unexpected argument %q", args[0]))
 	}
 	return 0
 }

@@ -1,0 +1,234 @@
+# tweezers User Guide
+
+> [!NOTE]
+> This is a translation. The [Japanese version](../ja/user-guide.md) is authoritative if the two differ.
+
+This guide covers the steps from getting `tweezers` and registering it with an agent to operating Hyper-V virtual machines (VMs).  
+For choosing permissions and handling accounts, see the [Operations Guide](operations.md); for the list of options, see the [Reference](reference.md).
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Getting the executables](#getting-the-executables)
+- [Storing a guest account](#storing-a-guest-account)
+- [Registering with an agent](#registering-with-an-agent)
+- [Checking the setup](#checking-the-setup)
+- [Usage](#usage)
+- [Troubleshooting](#troubleshooting)
+- [Verified scope](#verified-scope)
+- [Limitations](#limitations)
+
+## How it works
+
+`tweezers` is an MCP server that runs on the Hyper-V host. MCP (Model Context Protocol) is a convention for giving agents external tools.
+
+It reads the screen and sends keyboard and mouse input through the management interface of Hyper-V (WMI). It therefore also reaches the sign-in screen and UAC prompts (the screens that ask for the use of administrator rights), and nothing needs to be installed in the VM.
+
+```mermaid
+flowchart LR
+    Agent["Coding agent"]
+    subgraph Host["Hyper-V host (Windows x64)"]
+        T["tweezers.exe<br/>permission checks, audit log"]
+        W["tweezers-worker.exe"]
+        P["Windows PowerShell 5.1"]
+        H["Hyper-V"]
+        T --> W
+        T -->|"vm_exec"| P
+        W -->|"WMI"| H
+        P -->|"PowerShell Direct"| H
+    end
+    VM["VM"]
+    Agent <-->|"standard input and output (MCP)"| T
+    H --> VM
+```
+
+Figure: Structure of tweezers
+
+`tweezers` runs only while an agent uses it. It installs no service and listens on no network port.
+
+## Requirements
+
+Table: Requirements
+
+| Item | Condition |
+| --- | --- |
+| Host | Windows (x64) with Hyper-V enabled |
+| User | Member of Hyper-V Administrators or Administrators |
+| Agent | One that can register MCP servers on standard input and output, running on the same host as `tweezers` |
+| Guest | No condition for the screen and input. Windows only for `vm_exec` |
+
+Members of Hyper-V Administrators need no elevation. The following command tells whether you are one. `S-1-5-32-578` is the identifier of Hyper-V Administrators.
+
+```powershell
+whoami /groups | Select-String 'S-1-5-32-578'
+```
+
+CodeBlock: Checking the membership in Hyper-V Administrators
+
+If it prints nothing, run the following in PowerShell opened as administrator, and sign in again.
+
+```powershell
+Add-LocalGroupMember -SID 'S-1-5-32-578' -Member "$env:USERDOMAIN\$env:USERNAME"
+```
+
+CodeBlock: Adding a user to Hyper-V Administrators
+
+> [!NOTE]
+> If you elevated with another administrator account, `$env:USERNAME` is the name of that account. Replace it with the name of the user to add.
+
+## Getting the executables
+
+A zip with both executables is attached to the [GitHub Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases). Running them needs neither Go nor .NET.
+
+1. Download `hyperv-tweezers-mcp-<version>-windows-amd64.zip` and `SHA256SUMS`.
+2. Check that the hash of the zip matches `SHA256SUMS`.
+3. Extract the zip and put `tweezers.exe` and `tweezers-worker.exe` in the same folder.
+
+```powershell
+Get-FileHash .\hyperv-tweezers-mcp-*-windows-amd64.zip -Algorithm SHA256
+Get-Content .\SHA256SUMS
+```
+
+CodeBlock: Checking the hash
+
+With the GitHub CLI, you can also check that the release workflow of this repository built the zip.
+
+```shell
+gh attestation verify hyperv-tweezers-mcp-<version>-windows-amd64.zip --repo Hondarer/hyperv-tweezers-mcp
+```
+
+CodeBlock: Checking the build provenance
+
+The executables are not signed. To build them from source, see the [Development Guide](development.md#building).
+
+## Storing a guest account
+
+This is needed only for `vm_exec`. Run the following on the host once per VM. It asks for the user name and the password.
+
+```shell
+tweezers credential set my-test-vm
+```
+
+CodeBlock: Storing an account
+
+The account is kept in Windows Credential Manager, and no tool returns it. Use an account that is valid only in the test VM ([Operations Guide](operations.md#guest-accounts)).
+
+> [!IMPORTANT]
+> Run this command yourself. Do not write the password in the conversation with the agent.
+
+## Registering with an agent
+
+The following examples permit reading the screen of the VM `my-test-vm` and keyboard and mouse input. Replace `C:\path\to` with the folder of the executables. For the options that permit other operations, see [Choosing permissions](operations.md#choosing-permissions).
+
+### Claude Code
+
+```shell
+claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+```
+
+CodeBlock: Registering with Claude Code
+
+To let it use the read-only tools without approval, write the following in the settings file.
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "mcp__tweezers__tweezers_help",
+      "mcp__tweezers__vm_list",
+      "mcp__tweezers__vm_screenshot",
+      "mcp__tweezers__vm_checkpoint_list"
+    ]
+  }
+}
+```
+
+CodeBlock: Example of `.claude/settings.json`
+
+### VS Code
+
+```json
+{
+  "servers": {
+    "tweezers": {
+      "type": "stdio",
+      "command": "C:/path/to/tweezers.exe",
+      "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
+    }
+  }
+}
+```
+
+CodeBlock: Example of `.vscode/mcp.json`
+
+### Other agents
+
+Any agent that can register MCP servers on standard input and output works in the same way. Set the path of `tweezers.exe` as the command, and `--mcp` and the permission options as the arguments.
+
+To let an agent do the checks for the registration, use the skill [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md).
+
+## Checking the setup
+
+First check that the executable runs.
+
+```shell
+C:\path\to\tweezers.exe version
+```
+
+CodeBlock: Checking the version
+
+After the registration, tell the agent: "Use vm_list of tweezers and tell me which VMs you can use." If it returns the name and state of the allowed VM and what is permitted, the setup is complete.
+
+## Usage
+
+Tell the agent what you want in plain words.
+
+Table: Examples of instructions
+
+| Example | Tools mainly used |
+| --- | --- |
+| Look at the screen of the VM and tell me what it shows | `vm_screenshot` |
+| Start the VM and wait until the sign-in screen appears | `vm_power`, `vm_screenshot` |
+| Start the installer and go through it with the default settings | `vm_key`, `vm_type`, `vm_mouse` |
+| Find out the Windows version and the free space of the VM | `vm_exec` |
+| Create a checkpoint, try it, and go back when you are done | `vm_checkpoint_create`, `vm_power`, `vm_checkpoint_apply` |
+
+- **Leave to `vm_exec` what a command can do**: the output comes back as text, which is more reliable than reading a screen.
+- **Keep a way back**: tell the agent to create a checkpoint before operations with unknown effects.
+- **Let it read the guide**: if the agent does not use the tools well, tell it to read `tweezers_help` first.
+
+The agent is told to accept only UAC prompts of programs that it started itself. It asks you about any other prompt.
+
+## Troubleshooting
+
+Table: Symptoms and remedies
+
+| Symptom | Remedy |
+| --- | --- |
+| `the user must be in Hyper-V Administrators or Administrators` | Add the user to the group and sign in again ([Requirements](#requirements)) |
+| `the worker was not found` | Put `tweezers-worker.exe` in the same folder as `tweezers.exe` |
+| `the protocol versions differ` | Use both executables from the same release |
+| A VM `does not exist or is not allowed` | Check the name in `--allow-vm`, correct the registration and start the server again |
+| A tool returns `this is disabled` | Add the option in the message to the registration and start the server again |
+| Typed symbols change in a Linux guest | Have the agent set `layout` to the keyboard layout of the guest ([vm_type](tools.md#vm_type)) |
+| The screen in an enhanced session differs from that of the tools | The tools operate the console. Close the enhanced session first ([Limitations](tools.md#limitations)) |
+| `the guest does not offer the shutdown integration service` | Wait until the guest has started |
+| `no account is stored for this VM` | [Store an account](#storing-a-guest-account) |
+
+## Verified scope
+
+Table: Verified scope
+
+| Target | Status | Method and environment |
+| --- | --- | --- |
+| Registration with Claude Code | Verified | Registered in Claude Code 2.1.355 on Windows 11 with a configuration file, and called `tweezers_help` |
+| Registration with VS Code | Unverified | None |
+| Registration with other agents | Unverified | None |
+| Operating VMs with the tools | Verified | See the [Tools Reference](tools.md#verified-scope) |
+
+## Limitations
+
+- Windows x64 hosts only.
+- VMs of other hosts cannot be operated.
+- For the limitations of the operations, see the [Tools Reference](tools.md#limitations).

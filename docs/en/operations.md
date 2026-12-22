@@ -1,0 +1,146 @@
+# tweezers Operations Guide
+
+> [!NOTE]
+> This is a translation. The [Japanese version](../ja/operations.md) is authoritative if the two differ.
+
+This guide covers choosing permissions, handling accounts and the audit log, and updating, for the safe use of `tweezers`.  
+For the setup, see the [User Guide](user-guide.md); for the list of options, see the [Reference](reference.md).
+
+## Contents
+
+- [Security model](#security-model)
+- [Choosing permissions](#choosing-permissions)
+- [Guest accounts](#guest-accounts)
+- [Approval in the agent](#approval-in-the-agent)
+- [Managing the audit log](#managing-the-audit-log)
+- [Updating](#updating)
+- [Removing tweezers](#removing-tweezers)
+- [Checklist](#checklist)
+- [Verified scope](#verified-scope)
+- [Limitations](#limitations)
+
+## Security model
+
+With `--allow-input`, the agent can also accept UAC prompts. This is the same as giving it administrator rights in the VM. `tweezers` does not determine whether the agent's own action caused a prompt. The guidance tells the agent so, but nothing enforces it.
+
+Use it with VMs that may break or that you can restore.
+
+Table: Safeguards
+
+| Safeguard | Content |
+| --- | --- |
+| Limited VMs | Only VMs named with `--allow-vm` can be used. Even the names of other VMs are not told |
+| Limited operations | By default the screen can only be viewed. Input, power, checkpoints and running commands are permitted one by one |
+| Protected checkpoints | Only those that `tweezers` created can be deleted |
+| Handling of secrets | No tool returns the stored accounts. Typed text and scripts are not kept in the audit log |
+| Records | With `--audit-log`, operations that change a VM are recorded before they are done |
+
+The following cannot be prevented.
+
+- **Other operations on the host**: an agent that can run commands on the host can operate Hyper-V without `tweezers`. Limit commands on the host with the approval in the agent.
+- **Text in the VM that misleads**: the screen or output of a VM can hold text that looks like instructions to the agent. The agent is told not to follow it, but permit less for VMs that handle untrusted content.
+- **Effects over the network**: if the VM can reach other machines, operations in the VM reach them too. Disconnect the VM from the network if it is not needed.
+
+## Choosing permissions
+
+Add only the options that the purpose needs.
+
+Table: Purposes and permissions
+
+| Purpose | Options to add | What comes with it |
+| --- | --- | --- |
+| Have the screen described | `--allow-vm` only | What the screen shows is passed to the agent |
+| Have the screen operated | `--allow-input` | The agent can accept UAC prompts |
+| Leave starting and stopping to the agent | `--allow-power` | Turning off loses unsaved data |
+| Have something tried and undone | `--allow-checkpoint` and `--allow-power` | Applying loses the current state of the VM |
+| Have commands run | `--allow-exec` | Scripts can run with the rights of the stored account |
+
+- An ID is safer than a name for a VM. Allowing a name also allows another VM that is given the same name. `Get-VM | Select-Object Name, Id` shows the IDs.
+- To give VMs different permissions, register `tweezers` under different names, such as `tweezers-lab` and `tweezers-build`, each with its own options.
+
+## Guest accounts
+
+`vm_exec` signs in to the guest with the account stored with `tweezers credential set`. The account is kept in the Windows Credential Manager of the user who runs the command.
+
+> [!WARNING]
+> Programs that run as the same user on the host can read the stored accounts. Use accounts that are valid only in the test VM. Do not store domain accounts or passwords that you use elsewhere.
+
+- If the work needs no administrator rights, store the account of a standard user.
+- An account belongs to the ID of the VM. Store it again after recreating the VM.
+- Look for accounts that are no longer used with `tweezers credential list`, and delete them with `tweezers credential delete`.
+- After changing the password in the guest, run `tweezers credential set` again.
+
+## Approval in the agent
+
+Tools that change a VM have the annotation `destructiveHint`, and read-only tools `readOnlyHint` ([Tool annotations](tools.md#tool-annotations)).
+
+For VMs that matter, set the agent to ask for your approval at least before these tools run.
+
+- `vm_exec`
+- `vm_power`
+- `vm_checkpoint_apply`, `vm_checkpoint_delete`
+
+`vm_type`, `vm_key` and `vm_mouse` are called many times in a row. If approving each call is not practical, permit them automatically only for VMs with a checkpoint to return to.
+
+For an example of the settings of Claude Code, see the [User Guide](user-guide.md#claude-code).
+
+## Managing the audit log
+
+By default no audit log is kept. Turn it on with `--audit-log FILE`. For the format, see the [Reference](reference.md#audit-log).
+
+- Create the folder first. If you register several servers, use a separate file for each.
+- The log holds the names of VMs, the keys that were pressed and the positions that were used. If characters were entered one by one with `vm_key`, they are in it too.
+- To switch files, end the agent so that `tweezers` stops, and then move the file.
+- If the file can no longer be written, operations that cannot be recorded are not done and return an error. Watch the free space of the disk.
+
+The following command extracts the calls that were refused or failed.
+
+```powershell
+Get-Content .\tweezers.jsonl -Encoding utf8 | ConvertFrom-Json |
+    Where-Object { $_.PSObject.Properties['error'] } | Select-Object time, tool, vm, error
+```
+
+CodeBlock: Extracting the calls that were refused or failed
+
+## Updating
+
+1. End the agent, and check that `tweezers.exe` and `tweezers-worker.exe` are not running.
+2. Check the [release notes](https://github.com/Hondarer/hyperv-tweezers-mcp/releases) for incompatible changes.
+3. Check the new zip as described in the [User Guide](user-guide.md#getting-the-executables), and replace both executables.
+4. Check the version with `tweezers version`, and start the agent again.
+
+The stored accounts remain after an update.
+
+## Removing tweezers
+
+1. Delete the registration in the agent (`claude mcp remove tweezers` for Claude Code).
+2. Delete the accounts that `tweezers credential list` shows with `tweezers credential delete`.
+3. Delete the executables and the audit log.
+
+Checkpoints that `tweezers` created remain. If you do not need them, delete them in Hyper-V Manager.
+
+## Checklist
+
+- `--allow-vm` names only the VMs that are needed.
+- Only the `--allow-*` options that the purpose needs are set.
+- There is a checkpoint or a backup to return to.
+- The stored account is valid only in that VM.
+- `--audit-log` and the approval in the agent are set as needed.
+
+## Verified scope
+
+Table: Verified scope
+
+| Target | Status | Method and environment |
+| --- | --- | --- |
+| Refusing VMs and operations that are not allowed, and not returning the names of other VMs | Verified | Automated tests |
+| Not deleting checkpoints that `tweezers` did not create | Verified | Automated tests |
+| Not keeping text and scripts in the audit log, and not doing what cannot be recorded | Verified | Automated tests |
+| Storing, reading and deleting accounts | Verified | Automated tests that use Windows Credential Manager |
+
+## Limitations
+
+- Permissions belong to a server, not to a VM.
+- Nothing enforces a decision on a UAC prompt based on its content.
+- `tweezers` itself does not ask the user for confirmation. Use the approval in the agent.
+- Nothing protects the audit log against changes. Programs that run as the same user on the host can change the file.

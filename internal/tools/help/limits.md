@@ -1,0 +1,17 @@
+# Limits
+
+The settings above hold the numbers. This is what tweezers cannot do, and what to do instead.
+
+| Not possible | Instead |
+| --- | --- |
+| Operating VMs of another host | Run tweezers on that host. |
+| Typing characters that are not ASCII | In a Windows guest, use `vm_exec` to write them to a file or to the program. |
+| Reading the screen as text | `vm_exec` returns text in Windows guests. |
+| `vm_exec` in a Linux guest | Type the command in a terminal and read the screen. |
+| Copying files to or from the guest | Small text files can be written and read with `vm_exec`. |
+| Dragging with the mouse | Use the keyboard or commands. |
+| Seeing the desktop of an enhanced session | tweezers sees the console only (topic `input`). |
+| Creating, configuring or deleting VMs | Ask the user. |
+| Deleting checkpoints that tweezers did not create | Ask the user. |
+
+Input operations and screenshots run one at a time. Power and checkpoint operations run one at a time too, but separately from them.

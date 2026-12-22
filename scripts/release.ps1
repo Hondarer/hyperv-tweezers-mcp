@@ -1,5 +1,5 @@
 ﻿# Packs the executables in dist/ into dist/release/hyperv-tweezers-mcp-VERSION-windows-amd64.zip with the
-# licenses of what they contain, and writes SHA256SUMS. "make release" builds first and then runs this.
+# documents and the licenses of what they contain, and writes SHA256SUMS. "make release" builds first and then runs this.
 param([Parameter(Mandatory)][ValidatePattern('^[0-9A-Za-z._-]+$')][string]$Version)
 Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
@@ -12,8 +12,13 @@ $stage = Join-Path $release $name
 if (Test-Path $release) { Remove-Item $release -Recurse -Force }
 $licenses = New-Item -ItemType Directory (Join-Path $stage 'licenses')
 
-foreach ($file in 'dist/tweezers.exe', 'dist/tweezers-worker.exe', 'README.md', 'LICENSE') {
+foreach ($file in 'dist/tweezers.exe', 'dist/tweezers-worker.exe', 'README.md', 'LICENSE', 'SECURITY.md') {
     Copy-Item (Join-Path $root $file) $stage
+}
+# The documents keep their paths, so that their relative links work. docs/prompts is left out.
+$docs = New-Item -ItemType Directory (Join-Path $stage 'docs')
+foreach ($item in 'docs/README.md', 'docs/ja', 'docs/en') {
+    Copy-Item (Join-Path $root $item) $docs -Recurse
 }
 
 function Copy-License([string]$Directory, [string]$Name) {

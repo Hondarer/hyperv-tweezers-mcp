@@ -1,0 +1,201 @@
+# tweezers Development Guide
+
+> [!NOTE]
+> This is a translation. The [Japanese version](../ja/development.md) is authoritative if the two differ.
+
+This guide covers building `tweezers`, its source layout, the design rules, testing and releasing.
+
+## Contents
+
+- [Development environment](#development-environment)
+- [Building](#building)
+- [Source layout](#source-layout)
+- [Design rules](#design-rules)
+- [Adding a tool](#adding-a-tool)
+- [Changing the help](#changing-the-help)
+- [Testing](#testing)
+- [CI](#ci)
+- [Releases](#releases)
+- [Dependencies](#dependencies)
+- [Verified scope](#verified-scope)
+- [Limitations](#limitations)
+
+## Development environment
+
+Table: Tools for development
+
+| Tool | Purpose |
+| --- | --- |
+| Go 1.26 or later | Building and testing `tweezers.exe` |
+| .NET 10 SDK | Building `tweezers-worker.exe` |
+| GNU Make | Running the build steps |
+| PowerShell 7 | Creating the zip for a release |
+
+Run the `Makefile` from a shell that has `sh`, such as Git Bash. Building and testing do not need Hyper-V.
+
+## Building
+
+Table: Targets of make
+
+| Target | What it does |
+| --- | --- |
+| `make` | Static checks, tests, the build and the self-test of `tweezers-worker.exe` |
+| `make build` | Write `tweezers.exe` and `tweezers-worker.exe` to `dist/` |
+| `make test` | Run the Go tests |
+| `make vet` | Run the static checks for Go |
+| `make worker-test` | Build `tweezers-worker.exe` and run its self-test |
+| `make release VERSION=v20261223.0.0` | Write the zip for a release and `SHA256SUMS` to `dist/release/` |
+| `make clean` | Delete the build outputs |
+
+`VERSION` sets the version that `tweezers version` prints. Without it, the result of `git describe` is used.
+
+## Source layout
+
+```text
+cmd/tweezers/          command line, start of the server, credential
+internal/audit/        audit log
+internal/cred/         Windows Credential Manager
+internal/doclinks/     checks of the documents (tests only)
+internal/guest/        PowerShell Direct (embeds exec.ps1)
+internal/job/          job object that ends the child processes together
+internal/keys/         reading key names
+internal/policy/       permission checks
+internal/tools/        MCP tools and help
+internal/tools/help/   text of the help (English, one file per topic)
+internal/version/      version
+internal/worker/       communication with tweezers-worker
+worker/                tweezers-worker (C#)
+scripts/release.ps1    creates the zip for a release
+```
+
+CodeBlock: Source layout
+
+Hyper-V is operated by the .NET program `tweezers-worker.exe`, which uses the management interface of Hyper-V (WMI) through `System.Management`.
+
+The two executables send each other one JSON object per line over standard input and output. The types in `internal/worker/protocol.go` and `worker/Protocol.cs` must match. After an incompatible change, raise the version in both `protocol.go` and `worker/Program.cs`.
+
+## Design rules
+
+- **Check permissions in Go**: a request goes to `tweezers-worker` only after the check in `internal/policy`. `tweezers-worker` checks no permissions.
+- **Record first, then operate**: what cannot be written to the audit log is not done.
+- **Keep secrets inside**: never write typed text, scripts or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either.
+- **List tools that are not permitted too**: the error of a call tells which option is needed.
+- **Do not delete what was there before**: only checkpoints with the mark of `tweezers` can be deleted.
+- **Write in English**: comments, tool descriptions, errors and the help are in English. `AGENTS.md` in the repository defines how to write documents.
+
+## Adding a tool
+
+1. If needed, add an operation to `worker/`, and change `internal/worker/protocol.go` and `worker/Protocol.cs`.
+2. Register the tool in `internal/tools/` with its input type, description and annotations. Describe the arguments in the `jsonschema` tags.
+3. Check the permission and record the call with `admit`. If a new permission is needed, add an option to `internal/policy` and `cmd/tweezers/main.go`.
+4. Add tests for a call that is not permitted, for wrong arguments and for a record that cannot be written.
+5. Add it to the table in `internal/tools/help/overview.md` and to the topics it belongs to.
+6. Change `docs/ja/tools.md`, `docs/ja/reference.md` and `README.md`, and reflect the change in the translation in the same commit.
+
+`go test` fails if a tool name or an option name is missing in the documents or the help.
+
+## Changing the help
+
+`tweezers_help` and the MCP resources return the same files in `internal/tools/help/`.
+
+- `internal/tools/help.go` builds the table of limits from the constants in the code. Copies in the text would differ after a change of a constant.
+- The values of `--allow-vm` are left out. They would tell names that `vm_list` does not return, such as those of VMs that do not exist.
+- To add a topic, add the file, and add the topic to `helpTopics`, to the description of the argument `topic`, and to the table of topics in `overview.md`.
+- Keep a topic within 19300 bytes.
+
+## Testing
+
+```shell
+go vet ./...
+go test ./...
+make worker-test
+```
+
+CodeBlock: Checks to run after a change
+
+Table: What the tests cover
+
+| Target | Content |
+| --- | --- |
+| `cmd/tweezers` | Output and exit codes of the command line; tool and option names in the documents |
+| `internal/tools` | Permissions, records and argument checks of the tools; the help |
+| `internal/doclinks` | Links in the documents |
+| `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
+| `internal/guest` | Exchanging data with PowerShell |
+| `internal/worker` | Communication with `tweezers-worker`, time limits, conversion of the screen |
+| `make worker-test` | WMI calls of the published `tweezers-worker.exe` |
+
+The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.
+
+There are no automated tests that use Hyper-V. For a check on a real machine, operate only the VM chosen for testing, and do not change its existing checkpoints.
+
+### Checks of the documents
+
+`internal/doclinks` checks the relative links and the links to headings in every Markdown file. It fails in these cases.
+
+- The file or heading of a link does not exist.
+- A document links to `docs/prompts/`.
+- A relative link in `README.md` or `docs/` points to a file that is not in the zip of a release.
+
+`docs/prompts/` holds the records of discussions and decisions. The current specification is in `docs/ja/`, which includes the original of this document.
+
+## CI
+
+`.github/workflows/ci.yml` runs the static checks, the tests, the build of both executables and the self-test on Windows, for pushes to `main` and for pull requests.
+
+## Releases
+
+Versions have the form `vYYYYMMDD.N.N`. The date is the day of the release in Japan time. Raise the numbers after it for further releases on the same day, or to show a difference in content.
+
+1. Check that the CI of `main` succeeded.
+2. Publish a release on GitHub with a new tag on a commit of `main`. Write the notes in English and then in Japanese, with incompatible changes at the top.
+3. `.github/workflows/release.yml` tests, builds, and attaches the zip and `SHA256SUMS` to the release.
+4. Check the attached files.
+
+```shell
+sha256sum -c SHA256SUMS
+gh attestation verify hyperv-tweezers-mcp-<version>-windows-amd64.zip --repo Hondarer/hyperv-tweezers-mcp
+```
+
+CodeBlock: Checking the release files
+
+The workflow has two jobs. The build job has no write access. The upload job takes the result of the build, creates the build provenance attestation and attaches the files to the release.
+
+Table: Content of the zip
+
+| Path | Content |
+| --- | --- |
+| `tweezers.exe`, `tweezers-worker.exe` | Executables |
+| `README.md`, `LICENSE`, `SECURITY.md` | Overview, license, how to report a vulnerability |
+| `docs/README.md`, `docs/ja/`, `docs/en/` | Documents |
+| `licenses/` | Licenses of the dependencies in the executables |
+
+To create the zip locally, run `make release VERSION=v20261223.0.0`.
+
+## Dependencies
+
+Table: Direct dependencies
+
+| Dependency | Purpose |
+| --- | --- |
+| `github.com/modelcontextprotocol/go-sdk` | Official Go SDK for MCP |
+| `golang.org/x/sys` | Calls of the Windows API |
+| `golang.org/x/term` | Entering passwords |
+| `System.Management` (NuGet) | WMI calls |
+
+`.github/dependabot.yml` checks the Go modules, GitHub Actions and NuGet packages every week and creates pull requests for updates. Review the difference and wait for the CI to succeed before merging.
+
+## Verified scope
+
+Table: Verified scope
+
+| Target | Status | Method and environment |
+| --- | --- | --- |
+| Build, tests and self-test | Verified | CI (`windows-latest`) and Windows 11 |
+| Creating a release and its build provenance | Verified | GitHub Actions |
+| Building on systems other than Windows | Unverified | None |
+
+## Limitations
+
+- The tests run only on Windows, because some packages use the Windows API.
+- There are no automated tests that operate Hyper-V.

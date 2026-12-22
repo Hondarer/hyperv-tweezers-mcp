@@ -43,6 +43,9 @@ const (
 	Exec       Permission = "exec"
 )
 
+// Permissions lists every permission in display order.
+var Permissions = []Permission{Input, Power, Checkpoint, Exec}
+
 // Check returns an error when need is not permitted.
 func (p Policy) Check(need Permission) error {
 	if map[Permission]bool{Input: p.AllowInput, Power: p.AllowPower, Checkpoint: p.AllowCheckpoint, Exec: p.AllowExec}[need] {

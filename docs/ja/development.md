@@ -1,0 +1,201 @@
+# tweezers 開発ガイド
+
+> [!NOTE]
+> この文書が正本です。英訳は [../en/development.md](../en/development.md) にあります。内容が一致しない場合は日本語版が優先されます。
+
+`tweezers` のビルド、ソースの構成、設計上の約束、テスト、リリースの手順を説明します。
+
+## 目次
+
+- [開発環境](#開発環境)
+- [ビルド](#ビルド)
+- [ソースの構成](#ソースの構成)
+- [設計上の約束](#設計上の約束)
+- [ツールの追加](#ツールの追加)
+- [help の変更](#help-の変更)
+- [テスト](#テスト)
+- [CI](#ci)
+- [リリース](#リリース)
+- [依存](#依存)
+- [検証済みの範囲](#検証済みの範囲)
+- [制限](#制限)
+
+## 開発環境
+
+Table: 開発に必要なもの
+
+| ツール | 用途 |
+| --- | --- |
+| Go 1.26 以降 | `tweezers.exe` のビルドとテスト |
+| .NET 10 SDK | `tweezers-worker.exe` のビルド |
+| GNU Make | ビルドの手順の実行 |
+| PowerShell 7 | リリース用の zip の作成 |
+
+`Makefile` は、`sh` を使えるシェル (Git Bash など) から実行します。ビルドとテストに Hyper-V は要りません。
+
+## ビルド
+
+Table: make のターゲット
+
+| ターゲット | 内容 |
+| --- | --- |
+| `make` | 静的検査、テスト、ビルド、`tweezers-worker.exe` の自己診断をまとめて行う |
+| `make build` | `dist/` に `tweezers.exe` と `tweezers-worker.exe` を作る |
+| `make test` | Go のテストを実行する |
+| `make vet` | Go の静的検査を実行する |
+| `make worker-test` | `tweezers-worker.exe` を作り、自己診断を実行する |
+| `make release VERSION=v20261223.0.0` | `dist/release/` にリリース用の zip と `SHA256SUMS` を作る |
+| `make clean` | ビルドの生成物を削除する |
+
+`tweezers version` が表示する版は、`VERSION` で埋め込みます。省略すると `git describe` の結果になります。
+
+## ソースの構成
+
+```text
+cmd/tweezers/          コマンド ライン、サーバーの起動、credential
+internal/audit/        操作ログ
+internal/cred/         Windows 資格情報マネージャー
+internal/doclinks/     文書の検査 (テストだけ)
+internal/guest/        PowerShell Direct (exec.ps1 を埋め込む)
+internal/job/          子プロセスをまとめて終了させるジョブ オブジェクト
+internal/keys/         キーの名前の解釈
+internal/policy/       許可の判定
+internal/tools/        MCP のツールと help
+internal/tools/help/   help の本文 (英語。1 話題 1 ファイル)
+internal/version/      版
+internal/worker/       tweezers-worker との通信
+worker/                tweezers-worker (C#)
+scripts/release.ps1    リリース用の zip の作成
+```
+
+CodeBlock: ソースの構成
+
+Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hyper-V の管理機能 (WMI) を、`System.Management` で扱うためです。
+
+2 つの実行ファイルは、標準入出力で 1 行に 1 つの JSON を送り合います。型は `internal/worker/protocol.go` と `worker/Protocol.cs` で一致させます。互換性のない変更をした場合は、`protocol.go` と `worker/Program.cs` の版を両方とも上げます。
+
+## 設計上の約束
+
+- **許可は Go の側で確かめる**: `internal/policy` の判定を済ませてから、`tweezers-worker` に要求を送ります。`tweezers-worker` は許可を確かめません。
+- **記録してから操作する**: 操作ログに書けない場合は、操作を行いません。
+- **秘密を外に出さない**: 入力した文字列、スクリプト、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。
+- **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。
+- **既存のものを消さない**: 削除できるチェックポイントは、`tweezers` が作った印のあるものだけです。
+- **英語で書く**: コメント、ツールの説明、エラー、help は英語です。文書の書き方は、repo の `AGENTS.md` に定めています。
+
+## ツールの追加
+
+1. 必要なら、`worker/` に操作を加え、`internal/worker/protocol.go` と `worker/Protocol.cs` を直します。
+2. `internal/tools/` で、入力の型、説明、注釈を書いて登録します。引数の説明は `jsonschema` のタグに書きます。
+3. `admit` で許可の確認と記録を行います。新しい許可が要る場合は、`internal/policy` と `cmd/tweezers/main.go` にオプションを加えます。
+4. 許可されていない場合、引数が誤っている場合、記録できない場合のテストを加えます。
+5. `internal/tools/help/overview.md` の表と、関係する話題に書き加えます。
+6. `docs/ja/tools.md`、`docs/ja/reference.md`、`README.md` を直し、同じコミットで英訳に反映します。
+
+ツール名とオプション名が文書や help から漏れていると、`go test` が失敗します。
+
+## help の変更
+
+`tweezers_help` と MCP のリソースは、`internal/tools/help/` の同じファイルを返します。
+
+- 上限値は、`internal/tools/help.go` がコードの定数から表を作ります。本文に書き写すと、定数を変えたときに食い違うためです。
+- `--allow-vm` の値は載せません。存在しない VM の名前など、`vm_list` が返さない名前を伝えてしまうためです。
+- 話題を加える場合は、ファイルを置き、`helpTopics` と引数 `topic` の説明、`overview.md` の話題の表に加えます。
+- 1 話題は 19300 バイト以内にします。
+
+## テスト
+
+```shell
+go vet ./...
+go test ./...
+make worker-test
+```
+
+CodeBlock: 変更後に実行する検査
+
+Table: テストの内容
+
+| 対象 | 内容 |
+| --- | --- |
+| `cmd/tweezers` | コマンド ラインの出力先と終了コード、文書のツール名とオプション名 |
+| `internal/tools` | ツールの許可、記録、引数の確認、help |
+| `internal/doclinks` | 文書のリンク |
+| `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
+| `internal/guest` | PowerShell とのデータの受け渡し |
+| `internal/worker` | `tweezers-worker` との通信、時間切れ、画面の変換 |
+| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し |
+
+`tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。
+
+Hyper-V を使うテストは自動化していません。実機で確かめる場合は、テスト用に決めた VM だけを操作し、既存のチェックポイントを変えないでください。
+
+### 文書の検査
+
+`internal/doclinks` は、すべての Markdown の相対リンクと、見出しへのリンクを調べます。次の場合に失敗します。
+
+- リンク先のファイルや見出しがない。
+- 文書から `docs/prompts/` へリンクしている。
+- `README.md` か `docs/` の相対リンクが、リリース用の zip に入らないファイルを指している。
+
+`docs/prompts/` には、作業の検討と決定の記録を置いています。現在の仕様は、この文書を含む `docs/ja/` に書きます。
+
+## CI
+
+`.github/workflows/ci.yml` が、`main` へのプッシュとプル リクエストで、静的検査、テスト、2 つの実行ファイルのビルド、自己診断を Windows で実行します。
+
+## リリース
+
+版番号は `vYYYYMMDD.N.N` の形式です。日付は日本時間の公開日です。同じ日に 2 回以上公開する場合や、内容の違いを示す場合に、後ろの数字を上げます。
+
+1. `main` の CI が成功していることを確かめます。
+2. GitHub で、`main` のコミットに新しいタグを付けて Release を公開します。ノートは英語、日本語の順に書き、互換性のない変更を先頭に置きます。
+3. `.github/workflows/release.yml` が、テストとビルドを行い、zip と `SHA256SUMS` を Release に添付します。
+4. 添付されたファイルを確かめます。
+
+```shell
+sha256sum -c SHA256SUMS
+gh attestation verify hyperv-tweezers-mcp-<version>-windows-amd64.zip --repo Hondarer/hyperv-tweezers-mcp
+```
+
+CodeBlock: 配布物の確認
+
+ワークフローは 2 つのジョブに分かれています。ビルドのジョブには書き込みの権限がありません。添付のジョブは、ビルドの結果を受け取り、来歴の証明 (attestation) を作って Release に添付します。
+
+Table: zip に入るもの
+
+| パス | 内容 |
+| --- | --- |
+| `tweezers.exe`、`tweezers-worker.exe` | 実行ファイル |
+| `README.md`、`LICENSE`、`SECURITY.md` | 概要、ライセンス、脆弱性の報告方法 |
+| `docs/README.md`、`docs/ja/`、`docs/en/` | 文書 |
+| `licenses/` | 実行ファイルに含まれる依存のライセンス |
+
+zip を手元で作る場合は、`make release VERSION=v20261223.0.0` を実行します。
+
+## 依存
+
+Table: 直接の依存
+
+| 依存 | 用途 |
+| --- | --- |
+| `github.com/modelcontextprotocol/go-sdk` | MCP の公式 Go SDK |
+| `golang.org/x/sys` | Windows API の呼び出し |
+| `golang.org/x/term` | パスワードの入力 |
+| `System.Management` (NuGet) | WMI の呼び出し |
+
+`.github/dependabot.yml` が、Go のモジュール、GitHub Actions、NuGet のパッケージを毎週調べ、更新のプル リクエストを作ります。差分を確認し、CI の成功を確かめてからマージします。
+
+## 検証済みの範囲
+
+Table: 検証済みの範囲
+
+| 対象 | 状態 | 方法と環境 |
+| --- | --- | --- |
+| ビルド、テスト、自己診断 | 検証済 | CI (`windows-latest`) と Windows 11 |
+| リリースの作成と来歴の証明 | 検証済 | GitHub Actions |
+| Windows 以外でのビルド | 未検証 | なし |
+
+## 制限
+
+- テストは Windows でだけ実行できます。Windows の API を使うパッケージがあるためです。
+- Hyper-V を実際に操作する自動テストはありません。

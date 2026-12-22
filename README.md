@@ -8,12 +8,24 @@ Tiny, precise hands for your Hyper-V VMs. Even UAC prompts.
 
 `tweezers` is an MCP server that lets coding agents such as Claude Code operate Hyper-V virtual machines from the host. It reads the screen and sends keyboard and mouse input through Hyper-V itself, so it also reaches the sign-in screen and UAC prompts, and nothing needs to be installed in the VM.
 
-This project is at an early stage.
+It runs on Windows x64 hosts only and operates only VMs on the same host. This project is at an early stage.
+
+### Features
+
+- **Reaches every screen**: it works on the sign-in screen, UAC prompts, the boot menu and text consoles, in Windows and Linux guests.
+- **Nothing to install in the VM**: no agent, no service and no network connection to the guest is needed.
+- **Commands without a network**: `vm_exec` runs PowerShell in a Windows guest and returns the output as text (PowerShell Direct).
+- **A way back**: with checkpoints, an agent can try something and return the VM to its earlier state.
+- **Permits only what you choose**: only the VMs that you name can be used, and by default they can only be viewed.
+- **Explains itself**: `tweezers_help` gives the agent procedures and limits by topic.
 
 ### Tools
 
+Table: Tools
+
 | Tool | What it does |
 | --- | --- |
+| `tweezers_help` | Return the usage guide |
 | `vm_list` | List the allowed VMs and their state |
 | `vm_screenshot` | Return the screen as an image |
 | `vm_type` | Type printable ASCII text |
@@ -21,81 +33,90 @@ This project is at an early stage.
 | `vm_mouse` | Move, click, double-click, right-click or scroll at a pixel |
 | `vm_power` | Start, shut down, restart or turn off |
 | `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` | Work with checkpoints |
-| `vm_exec` | Run a PowerShell script in a Windows guest and return its output, without a network (PowerShell Direct) |
+| `vm_exec` | Run a PowerShell script in a Windows guest and return its output |
 
-Table: Tools
+Input tools wait until the screen stops changing and return it. For the inputs and outputs, what has been verified and the limitations, see the [Tools Reference](docs/en/tools.md).
 
-Input tools wait until the screen stops changing and return it.
+### Bundled skill
 
-### Install
+Table: Bundled skill
 
-Archives with both executables are attached to the [releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases), with `SHA256SUMS` and a build provenance attestation. The executables are not signed.
+| Skill | Content |
+| --- | --- |
+| [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md) | Lets an agent check the requirements, prepare the registration command with the permissions you choose, and check the connection |
 
-To build them yourself, you need Go 1.26 or later, the .NET 10 SDK, and GNU Make. `make build` writes `tweezers.exe` and `tweezers-worker.exe` to `dist/`. Keep the two files in the same directory. Running them needs neither Go nor .NET.
+### Quick start
 
-```shell
-claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
-```
+1. Download the zip from the [releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases), extract it, and keep `tweezers.exe` and `tweezers-worker.exe` in the same folder. To build them yourself, see the [Development Guide](docs/en/development.md#building).
+2. Check that you are a member of Hyper-V Administrators or Administrators ([Requirements](docs/en/user-guide.md#requirements)). With Hyper-V Administrators, elevation is not needed.
+3. Register `tweezers` with the agent. The following is for Claude Code; for others, see [Registering with an agent](docs/en/user-guide.md#registering-with-an-agent).
 
-The user must be in Hyper-V Administrators or Administrators. With Hyper-V Administrators, elevation is not needed.
+    ```shell
+    claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+    ```
 
-`vm_exec` signs in to the guest with an account that you store once per VM. It is kept in Windows Credential Manager, and no tool returns it.
+4. Tell the agent: "Use vm_list of tweezers and tell me which VMs you can use."
 
-```shell
-tweezers credential set my-test-vm
-```
+`vm_exec` needs `--allow-exec` and an account that you store once per VM ([Storing a guest account](docs/en/user-guide.md#storing-a-guest-account)).
+
+### Documentation
+
+The documents are in [`docs/`](docs/README.md). The Japanese version in `docs/ja/` is authoritative, and `docs/en/` contains the English translation.
+
+Table: Documentation
+
+| Document | Contents |
+| --- | --- |
+| [User Guide](docs/en/user-guide.md) | How it works, requirements, getting the executables, registering with agents, usage, troubleshooting |
+| [Operations Guide](docs/en/operations.md) | Security model, choosing permissions, guest accounts, approval in the agent, audit log management, updating |
+| [Reference](docs/en/reference.md) | Startup options, subcommands, exit codes, behavior as an MCP server, audit log format |
+| [Tools Reference](docs/en/tools.md) | Common specification of all tools, tool list, tool inputs and outputs |
+| [Development Guide](docs/en/development.md) | Building, source layout, design rules, adding tools, testing, releases |
 
 ### Safety
 
-An agent that can accept UAC prompts has administrator rights in the VM.
+An agent that can accept UAC prompts has administrator rights in the VM. Use VMs that may break or that you can restore.
 
 - Only VMs named with `--allow-vm` (name or ID, repeatable) can be used. Without it, no VM can be used.
 - By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools.
-- Only checkpoints that tweezers created can be deleted. Applying any checkpoint loses the current state of the VM.
+- Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
 - `--audit-log FILE` records each tool call as JSON Lines. Typed text and scripts are not recorded, only their length.
 - Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
 
-### Verified scope
+For details, see the [Operations Guide](docs/en/operations.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-| Target | Status | Method and environment |
-| --- | --- | --- |
-| Screen, keys, text, click, right-click and scroll | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2, 1024x768) |
-| Reading and accepting a UAC prompt | Verified | Same as above |
-| Sign-in screen | Verified | Same as above, with the same WMI methods called from PowerShell |
-| Double-click, `ctrl+alt+delete` | Verified | Same as above |
-| Resolutions of 1366x768 and 1920x1080 | Verified | Same as above |
-| `vm_exec` with a local administrator, including Japanese output, exit codes, errors and the time limit | Verified | Same as above |
-| Power, and creating, applying and deleting standard checkpoints | Verified | Same as above |
-| Creating and applying production checkpoints of a running VM | Verified | Same as above |
-| English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
-| While an enhanced session is connected | Verified | Same as above. See the limitations |
-| Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
-| Other Linux distributions and Wayland | Unverified | None |
+### Changelog
 
-Table: Verified scope
+The notes for each version are on [GitHub Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases), with incompatible changes at the top.
 
-### Limitations
+### License
 
-- Windows x64 hosts only, and only VMs on the same host.
-- Text that is not ASCII cannot be typed.
-- Linux guests cannot receive characters from Hyper-V, so `vm_type` presses keys there. It assumes the US layout; for the Japanese one, set `layout` to `jp`. With other layouts, some characters come out wrong.
-- `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
-- While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
-- `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
-- Copying files to and from the guest is not provided.
+This repository is licensed under the MIT License. See [LICENSE](LICENSE) for the full text.
 
 ## 日本語
 
 Hyper-V の VM を、ホストから小さく正確につまんで操作するための MCP サーバーです。UAC のプロンプトにも届きます。
 
-`tweezers` を使うと、Claude Code などのコーディングエージェントがホストから Hyper-V の仮想マシンを操作できます。画面の取得とキー、マウスの入力を Hyper-V の機能で行うため、サインイン画面や UAC のプロンプトも操作でき、VM の中に何も入れる必要がありません。
+`tweezers` を使うと、Claude Code などのコーディング エージェントがホストから Hyper-V の仮想マシンを操作できます。画面の取得とキー、マウスの入力を Hyper-V の機能で行うため、サインイン画面や UAC のプロンプトも操作でき、VM の中に何も入れる必要がありません。
 
-このプロジェクトは初期段階です。
+Windows x64 のホスト専用で、同じホストの VM だけを扱います。このプロジェクトは初期段階です。
+
+### 特長
+
+- **どの画面にも届く**: Windows と Linux のゲストで、サインイン画面、UAC のプロンプト、起動メニュー、文字コンソールも操作できます。
+- **VM に何も入れない**: エージェントやサービスの導入も、ゲストへのネットワーク接続も要りません。
+- **ネットワークなしのコマンド実行**: `vm_exec` が Windows ゲストで PowerShell を実行し、出力を文字で返します (PowerShell Direct)。
+- **元に戻せる**: チェックポイントを使い、試したあとで VM を前の状態に戻せます。
+- **選んだことだけを許可**: 指定した VM だけを使え、既定では画面を見ることしかできません。
+- **使い方を自分で案内**: `tweezers_help` が、手順と制限を話題ごとにエージェントへ伝えます。
 
 ### ツール
 
+Table: ツール
+
 | ツール | 内容 |
 | --- | --- |
+| `tweezers_help` | 使い方の案内を返す |
 | `vm_list` | 許可された VM と状態の一覧を返す |
 | `vm_screenshot` | 画面を画像で返す |
 | `vm_type` | 印字可能な ASCII 文字列を入力する |
@@ -103,70 +124,62 @@ Hyper-V の VM を、ホストから小さく正確につまんで操作する�
 | `vm_mouse` | 指定したピクセルで移動、クリック、ダブルクリック、右クリック、スクロールをする |
 | `vm_power` | 起動、シャットダウン、再起動、電源断をする |
 | `vm_checkpoint_list`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete` | チェックポイントを扱う |
-| `vm_exec` | Windows ゲストの中で PowerShell のスクリプトを実行し、出力を返す。ネットワークは使わない (PowerShell Direct) |
+| `vm_exec` | Windows ゲストの中で PowerShell のスクリプトを実行し、出力を返す |
 
-Table: ツール
+入力のツールは、画面の変化が止まるまで待ってから、その画面を返します。入出力、検証済みの範囲、制限は [ツール リファレンス](docs/ja/tools.md) を参照してください。
 
-入力のツールは、画面の変化が止まるまで待ってから、その画面を返します。
+### 同梱スキル
 
-### 導入
+Table: 同梱スキル
 
-2 つの実行ファイルをまとめた zip を [Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases) に添付しています。`SHA256SUMS` と、ビルド元を証明する記録 (attestation) も付きます。実行ファイルに署名はありません。
+| スキル | 内容 |
+| --- | --- |
+| [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md) | 必要なものの確認、選んだ許可での登録コマンドの用意、接続の確認をエージェントに任せる |
 
-自分でビルドするには、Go 1.26 以降、.NET 10 SDK、GNU Make が必要です。`make build` を実行すると、`dist/` に `tweezers.exe` と `tweezers-worker.exe` ができます。2 つのファイルは同じディレクトリに置きます。実行には Go も .NET も要りません。
+### クイック スタート
 
-```shell
-claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
-```
+1. [Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases) から zip をダウンロードして展開し、`tweezers.exe` と `tweezers-worker.exe` を同じフォルダーに置きます。自分でビルドする場合は [開発ガイド](docs/ja/development.md#ビルド) を参照してください。
+2. 自分のユーザーが Hyper-V Administrators か Administrators に入っていることを確かめます ([必要なもの](docs/ja/user-guide.md#必要なもの))。Hyper-V Administrators に入っていれば、昇格は不要です。
+3. エージェントに登録します。次は Claude Code の例です。ほかは [エージェントへの登録](docs/ja/user-guide.md#エージェントへの登録) を参照してください。
 
-実行するユーザーは、Hyper-V Administrators か Administrators に入っている必要があります。Hyper-V Administrators に入っていれば、昇格は不要です。
+    ```shell
+    claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+    ```
 
-`vm_exec` は、VM ごとに一度だけ登録したアカウントでゲストにサインインします。アカウントは Windows の資格情報マネージャーに保存し、どのツールからも返しません。
+4. エージェントに「tweezers の vm_list で、使える VM を教えて」と指示します。
 
-```shell
-tweezers credential set my-test-vm
-```
+`vm_exec` を使うには、`--allow-exec` と、VM ごとに一度登録するアカウントが必要です ([ゲストのアカウントの登録](docs/ja/user-guide.md#ゲストのアカウントの登録))。
+
+### ドキュメント
+
+文書は [`docs/`](docs/README.md) にあります。`docs/ja/` の日本語版が正本で、`docs/en/` に英訳を置いています。
+
+Table: ドキュメント
+
+| 文書 | 内容 |
+| --- | --- |
+| [利用ガイド](docs/ja/user-guide.md) | 仕組み、必要なもの、実行ファイルの入手、エージェントへの登録、使い方、トラブルシューティング |
+| [運用ガイド](docs/ja/operations.md) | 安全性の考え方、許可の選び方、ゲストのアカウント、エージェント側の承認、操作ログの管理、更新 |
+| [リファレンス](docs/ja/reference.md) | 起動オプション、サブコマンド、終了コード、MCP サーバーとしての振る舞い、操作ログの形式 |
+| [ツール リファレンス](docs/ja/tools.md) | 全ツール共通の仕様、ツール一覧、各ツールの入出力 |
+| [開発ガイド](docs/ja/development.md) | ビルド、ソースの構成、設計上の約束、ツールの追加、テスト、リリース |
 
 ### 安全性
 
-UAC のプロンプトを承認できるエージェントは、VM の管理者権限を持つのと同じです。
+UAC のプロンプトを承認できるエージェントは、VM の管理者権限を持つのと同じです。壊れてもよい VM か、元に戻せる VM で使ってください。
 
 - `--allow-vm` (名前か ID、複数指定可) で指定した VM だけを使えます。指定しなければ、どの VM も使えません。
 - 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。
-- 削除できるのは、tweezers が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
+- 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
 - `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列とスクリプトは記録せず、長さだけを残します。
 - ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。
 
-### 検証済みの範囲
+詳しくは [運用ガイド](docs/ja/operations.md) を参照してください。脆弱性の報告方法は [SECURITY.md](SECURITY.md) にあります。
 
-| 対象 | 状態 | 方法と環境 |
-| --- | --- | --- |
-| 画面、キー、文字列、クリック、右クリック、スクロール | 検証済 | 実機 (Windows 11 ホスト、昇格なし。Windows 11 ゲスト、第 2 世代、1024x768) |
-| UAC のプロンプトの取得と承認 | 検証済 | 同上 |
-| サインイン画面 | 検証済 | 同上。同じ WMI のメソッドを PowerShell から呼び出して確認 |
-| ダブルクリック、`ctrl+alt+delete` | 検証済 | 同上 |
-| 1366x768 と 1920x1080 の解像度 | 検証済 | 同上 |
-| ローカルの管理者での `vm_exec` (日本語の出力、終了コード、エラー、時間切れを含む) | 検証済 | 同上 |
-| 電源の操作と、標準チェックポイントの作成、適用、削除 | 検証済 | 同上 |
-| 稼働中の VM での運用チェックポイントの作成と適用 | 検証済 | 同上 |
-| ゲストの英語配列とドイツ語配列 | 検証済 | 同上。`vm_type` で印字可能な ASCII 文字をすべて確認 |
-| 拡張セッションの接続中 | 検証済 | 同上。制限を参照 |
-| Linux ゲストの画面、キー、文字列、マウス、電源、標準チェックポイント | 検証済 | 同じホスト。Debian 13 ライブ版 (Xfce)、第 2 世代。GRUB と文字コンソールも確認。文字列は英語配列と日本語配列で確認 |
-| ほかの Linux ディストリビューションと Wayland | 未検証 | なし |
+### 変更履歴
 
-Table: 検証済みの範囲
+版ごとの変更は [GitHub Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases) に記載しています。互換性のない変更は、リリース ノートの先頭に書きます。
 
-### 制限
+### ライセンス
 
-- Windows x64 のホスト専用で、同じホストの VM だけを扱います。
-- ASCII 以外の文字は入力できません。
-- Linux ゲストは Hyper-V から文字を受け取れないため、`vm_type` はキー操作で入力します。英語配列を前提にするので、日本語配列なら `layout` に `jp` を指定します。ほかの配列では、一部の文字が正しく入りません。
-- `vm_key` は、英語配列でその英字や数字がある位置のキーを押します。ゲストがドイツ語配列の場合、`ctrl+y` は Ctrl+Z として届きます。
-- だれかが拡張セッションを使っている間、ツールが表示、操作するのはコンソールです。コンソールにはロック画面が出ていて、拡張セッションのデスクトップは見えません。コンソール側でサインインすると、拡張セッションは切断されます。
-- `vm_exec` が使えるのは Windows ゲストだけです。コンソールの文字コードと異なる UTF-8 を出力するプログラムでは、文字化けすることがあります。
-- ゲストとのファイルのコピーは提供していません。
-
-## License
-
-[MIT](LICENSE)
-
+このリポジトリは MIT License で公開しています。全文は [LICENSE](LICENSE) を参照してください。

@@ -1,0 +1,354 @@
+# tweezers Tools Reference
+
+> [!NOTE]
+> This is a translation. The [Japanese version](../ja/tools.md) is authoritative if the two differ.
+
+This document defines the common specification of all `tweezers` tools, the tool list, and the inputs and outputs of each tool.  
+For startup options, subcommands, the behavior of the MCP server and the audit log, see the [Reference](reference.md).
+
+## Contents
+
+- [Common specification](#common-specification)
+- [Tool list](#tool-list)
+- [Usage guide](#usage-guide)
+- [Screen and input](#screen-and-input)
+- [Power](#power)
+- [Checkpoints](#checkpoints)
+- [Running commands in the guest](#running-commands-in-the-guest)
+- [Verified scope](#verified-scope)
+- [Limitations](#limitations)
+
+## Common specification
+
+### Naming a VM
+
+`vm` takes the name or the ID of a VM that `--allow-vm` allows. Case does not matter.
+
+In Hyper-V, several VMs can have the same name. If several allowed VMs share the name, the call is an error; use the ID that `vm_list` returns.  
+A VM that is not allowed and a VM that does not exist give the same error.
+
+### Form of the results
+
+The form of the result depends on the tool.
+
+Table: Form of the results
+
+| Form | Tools |
+| --- | --- |
+| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_exec` |
+| Screen: a text with the size, and a PNG image | `vm_screenshot`, `vm_type`, `vm_key`, `vm_mouse` |
+| Text that states the result | `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
+| Markdown text | `tweezers_help` |
+
+### Errors
+
+If an operation is not possible, `isError` of the result is `true` and the text in `content` gives the reason. The same applies to unknown arguments and arguments of the wrong type.
+
+Tools that are not permitted are listed too. Calling one returns an error that names the startup option it needs.
+
+### Waiting for a still screen
+
+After sending the input, the input tools wait until the screen stops changing, and then return it. The screen counts as still when nothing visible changed for 0.6 seconds. The wait ends after 10 seconds at the latest. In that case the screen at that moment is returned, and the text says `still changing after 10 seconds`.
+
+If the input was sent but the screen could not be read, the result is not an error but a text that starts with `The input was sent, but the screen could not be read`. This keeps the agent from repeating the input.
+
+### Tool annotations
+
+The tools have annotations with which an agent can decide whether to ask for approval.
+
+Table: Tool annotations
+
+| Annotation | Tools |
+| --- | --- |
+| `readOnlyHint: true` | `tweezers_help`, `vm_list`, `vm_screenshot`, `vm_checkpoint_list` |
+| `destructiveHint: false` | `vm_checkpoint_create` |
+| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_exec` |
+
+## Tool list
+
+"Required option" is the startup option that is needed besides `--allow-vm`.
+
+Table: Tool list
+
+| Tool | What it does | Required option |
+| --- | --- | --- |
+| `tweezers_help` | Return the usage guide | None |
+| `vm_list` | List the allowed VMs and their state | None |
+| `vm_screenshot` | Return the screen as an image | None |
+| `vm_type` | Type printable ASCII text | `--allow-input` |
+| `vm_key` | Press a key or a combination | `--allow-input` |
+| `vm_mouse` | Move the mouse, click, scroll | `--allow-input` |
+| `vm_power` | Start, shut down, restart or turn off | `--allow-power` |
+| `vm_checkpoint_list` | List the checkpoints | `--allow-checkpoint` |
+| `vm_checkpoint_create` | Create a checkpoint | `--allow-checkpoint` |
+| `vm_checkpoint_apply` | Return to the state of a checkpoint | `--allow-checkpoint` |
+| `vm_checkpoint_delete` | Delete a checkpoint that `tweezers` created | `--allow-checkpoint` |
+| `vm_exec` | Run a PowerShell script in a Windows guest | `--allow-exec` |
+
+## Usage guide
+
+### tweezers_help
+
+Returns how to use the tools as Markdown (in English), by topic. The MCP resources `tweezers://help/<topic>` have the same content.
+
+Table: Arguments of tweezers_help
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `topic` | string | | The topic. `overview` if left out |
+
+Table: Topics
+
+| Topic | Content |
+| --- | --- |
+| `overview` | General description, tools by purpose, recommended workflow |
+| `input` | Screen and coordinates, text, keys, mouse, Linux guests, sign-in screen, UAC prompts |
+| `power` | Power operations and checkpoints |
+| `exec` | Running PowerShell in a Windows guest |
+| `policy` | What is permitted, and what to do when a call is refused |
+| `limits` | Limits, and what is not possible |
+
+`overview` and `limits` start with a table of the version, the permitted operations and the limits. The names given with `--allow-vm` are not shown.
+
+## Screen and input
+
+### vm_list
+
+Returns the allowed VMs. It has no arguments.
+
+Table: Result of vm_list
+
+| Field | Description |
+| --- | --- |
+| `vms` | Array of VMs, each with `id`, `name` and `state` |
+| `hidden` | Number of VMs on the host that are not allowed |
+| `permitted` | Array of what is permitted besides reading the screen: those of `input`, `power`, `checkpoint` and `exec` that apply |
+
+`state` is `running`, `off`, `saved`, `paused`, `starting` or `stopping`. Any other state is shown as `other (number)`.
+
+```json
+{
+  "vms": [{"id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "name": "my-test-vm", "state": "running"}],
+  "hidden": 2,
+  "permitted": ["input", "power"]
+}
+```
+
+CodeBlock: Example of a result of vm_list
+
+### vm_screenshot
+
+Returns the current screen of a running VM, including the sign-in screen and UAC prompts.
+
+Table: Arguments of vm_screenshot
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `wait` | boolean | | If `true`, [wait for a still screen](#waiting-for-a-still-screen). Default `false` |
+
+The text gives the name of the VM and the size of the screen in pixels, such as `my-test-vm: 1024x768 pixels`.
+
+### vm_type
+
+Sends text as keyboard input and returns the screen after it.
+
+Table: Arguments of vm_type
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `text` | string | Yes | Printable ASCII text, 1 to 1000 characters |
+| `layout` | string | | `us` or `jp`. Press the keys of this layout instead of sending characters |
+
+- Enter and Tab cannot be sent. Use [vm_key](#vm_key).
+- Leave `layout` out for Windows guests. The characters arrive as they are, whatever the keyboard layout of the guest is.
+- Linux guests get key presses instead of characters. Without `layout`, those of the US layout (`us`). Set `jp` for guests with the Japanese layout.
+
+### vm_key
+
+Presses a key or a combination and returns the screen after it.
+
+Table: Arguments of vm_key
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `key` | string | Yes | Modifiers and a key joined by `+`, such as `enter`, `alt+f4`, `win+r`, `ctrl+alt+delete` |
+
+Table: Available keys
+
+| Kind | Names |
+| --- | --- |
+| Modifiers | `ctrl`, `alt`, `shift`, `win` |
+| Letters, digits | `a` to `z`, `0` to `9` |
+| Function keys | `f1` to `f12` |
+| Input and editing | `enter`, `tab`, `space`, `backspace`, `escape` (`esc`), `insert`, `delete` (`del`) |
+| Movement | `left`, `right`, `up`, `down`, `home`, `end`, `pageup`, `pagedown` |
+| Other | `win`, `menu` |
+
+Case does not matter. Send symbols with `vm_type`.
+
+### vm_mouse
+
+Moves the mouse pointer to a position and returns the screen after the action.
+
+Table: Arguments of vm_mouse
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `x` | integer | Yes | Pixels from the left edge of the screen, which is 0 |
+| `y` | integer | Yes | Pixels from the top edge of the screen, which is 0 |
+| `action` | string | Yes | `move`, `click`, `double_click`, `right_click` or `scroll` |
+| `scroll` | integer | | Wheel steps for `scroll`. Positive is up, negative is down. -50 to 50, not 0 |
+
+A position outside the screen is an error.
+
+## Power
+
+### vm_power
+
+Changes the power state of a VM and waits until it is done, for up to 300 seconds.
+
+Table: Arguments of vm_power
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `action` | string | Yes | One of the actions in the table below |
+
+Table: Actions of vm_power
+
+| Action | Effect |
+| --- | --- |
+| `start` | Start the VM, or resume a saved one. Returns when the VM runs; the guest may still be starting |
+| `shutdown` | Ask the guest to shut down, and wait until the VM is off. The guest may refuse, for example because of unsaved work |
+| `restart` | Ask the guest to restart. Returns when the guest accepted it |
+| `turn_off` | Cut the power. Unsaved data is lost |
+
+`shutdown` and `restart` need the shutdown integration service in the guest. It is not available while the guest starts.  
+While a power or checkpoint operation is waiting, the screen tools can still be used.
+
+## Checkpoints
+
+A checkpoint is a feature of Hyper-V that saves the state of a VM to return to later.
+
+`checkpoint` takes the name or the ID of a checkpoint. Names are case-sensitive. If several checkpoints share the name, the call is an error; use the ID.  
+Creating, applying and deleting wait for up to 300 seconds. Hyper-V continues after that, so check the result with `vm_checkpoint_list` before trying again.
+
+### vm_checkpoint_list
+
+Returns the checkpoints, oldest first. The only argument is `vm`.
+
+Table: Elements of checkpoints
+
+| Field | Description |
+| --- | --- |
+| `id` | ID of the checkpoint |
+| `name` | Name |
+| `parent` | ID of the checkpoint before this one; left out if there is none |
+| `created` | Date and time of creation |
+| `current` | Whether the current state of the VM continues from this checkpoint |
+| `own` | Whether `tweezers` created it. Only those with `true` can be deleted |
+
+### vm_checkpoint_create
+
+Creates a checkpoint and returns it in `checkpoints`.
+
+Table: Arguments of vm_checkpoint_create
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `name` | string | Yes | Name of the checkpoint, 1 to 100 characters |
+
+The settings of the VM in Hyper-V decide whether it is a standard checkpoint (with the memory) or a production checkpoint (disks only).  
+The notes of the new checkpoint are set to `Created by tweezers`. `own` is decided by them.
+
+### vm_checkpoint_apply
+
+Returns the VM to the state of a checkpoint. The arguments are `vm` and `checkpoint`.
+
+The VM must be off or saved. It stays stopped afterwards, so start it with `start` of `vm_power`.
+
+> [!WARNING]
+> Applying a checkpoint loses the current state of the VM. To keep it, create another checkpoint first.
+
+### vm_checkpoint_delete
+
+Deletes a checkpoint. The arguments are `vm` and `checkpoint`. The current state of the VM does not change.
+
+Only checkpoints that `tweezers` created can be deleted. Hyper-V may still merge the disks after the deletion.
+
+## Running commands in the guest
+
+### vm_exec
+
+Runs a PowerShell script in a running Windows guest and returns the output. It uses PowerShell Direct, so the guest needs no network. Nothing is shown on the screen.
+
+It signs in to the guest with the account stored with [tweezers credential](reference.md#credential). If that is an administrator, the script runs elevated.
+
+Table: Arguments of vm_exec
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `script` | string | Yes | Windows PowerShell script, 1 to 100000 bytes |
+| `timeout_seconds` | integer | | Time limit in seconds, 1 to 600. Default 60 |
+
+Table: Result of vm_exec
+
+| Field | Description |
+| --- | --- |
+| `stdout` | Output of the script |
+| `stderr` | Error records, and standard error of programs; left out if there is none |
+| `failed` | Whether the script ended with a terminating error |
+| `exit_code` | Exit code of the last program that the script ran; left out if it ran none |
+| `truncated` | `true` if the output was cut |
+
+- `stdout` and `stderr` hold up to 50000 characters each.
+- Even if `failed` is `false`, a program may have failed. Check `exit_code` and `stderr` too.
+- Each call uses a new session, so variables and the current directory do not remain for the next call.
+- What `Write-Host` shows is not returned.
+- When the time limit is reached, the session is closed and an error is returned. The output so far is lost. Programs that the script started may still run.
+
+```json
+{
+  "stdout": "Windows 11 Pro",
+  "failed": false
+}
+```
+
+CodeBlock: Example of a result of vm_exec
+
+## Verified scope
+
+Table: Verified scope
+
+| Target | Status | Method and environment |
+| --- | --- | --- |
+| Screen, keys, text, click, right-click and scroll | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2, 1024x768) |
+| Reading and accepting a UAC prompt | Verified | Same as above |
+| Sign-in screen | Verified | Same as above, with the same WMI methods called from PowerShell |
+| Double-click, `ctrl+alt+delete` | Verified | Same as above |
+| Resolutions of 1366x768 and 1920x1080 | Verified | Same as above |
+| `vm_exec` with a local administrator, including Japanese output, exit codes, errors and the time limit | Verified | Same as above |
+| Power, and creating, applying and deleting standard checkpoints | Verified | Same as above |
+| Creating and applying production checkpoints of a running VM | Verified | Same as above |
+| English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
+| While an enhanced session is connected | Verified | Same as above. See the [limitations](#limitations) |
+| Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
+| `tweezers_help` and the help resources | Verified | Automated tests, and calls over standard input and output on Windows 11 |
+| Other Linux distributions and Wayland | Unverified | None |
+
+## Limitations
+
+- Only VMs of the host on which `tweezers` runs can be used.
+- Text that is not ASCII cannot be typed.
+- Linux guests cannot receive characters from Hyper-V, so `vm_type` presses keys there. With layouts other than the US and Japanese ones, some characters come out wrong.
+- `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
+- While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
+- `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
+- Dragging with the mouse is not possible.
+- Copying files to and from the guest is not provided.

@@ -24,8 +24,8 @@ import (
 //go:embed exec.ps1
 var script string
 
-// maxOutput limits standard output and the errors, in characters each.
-const maxOutput = 50000
+// MaxOutput limits standard output and the errors, in characters each.
+const MaxOutput = 50000
 
 // Result is what a script left behind.
 type Result struct {
@@ -39,7 +39,7 @@ type Result struct {
 // Run runs a script in the guest with the given account. Each call uses a new process and session.
 // When ctx ends, the process is killed and the session closes with it.
 func Run(ctx context.Context, c cred.Credential, text string) (*Result, error) {
-	in, err := json.Marshal(map[string]any{"vm": c.VMID, "user": c.User, "password": c.Password, "script": text, "limit": maxOutput})
+	in, err := json.Marshal(map[string]any{"vm": c.VMID, "user": c.User, "password": c.Password, "script": text, "limit": MaxOutput})
 	if err != nil {
 		return nil, err
 	}

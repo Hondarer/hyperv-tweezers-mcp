@@ -21,6 +21,7 @@ const (
 	settleMs  = 600   // how long the screen must stay still
 	timeoutMs = 10000 // how long to wait for that
 	maxText   = 1000  // characters per vm_type call
+	maxScroll = 50    // wheel steps per vm_mouse call
 )
 
 // Caller runs an operation on the host. *worker.Client implements it.
@@ -53,7 +54,7 @@ const instructions = `tweezers operates Hyper-V virtual machines from the host: 
 // disabled, so that their error tells how to enable them.
 func NewServer(d Deps) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "tweezers", Title: "tweezers", Version: version.Version},
-		&mcp.ServerOptions{Instructions: instructions})
+		&mcp.ServerOptions{Instructions: instructions + "\n- Call tweezers_help for procedures and limits (topics: " + strings.Join(helpTopics, ", ") + ")."})
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "vm_list",
@@ -82,6 +83,7 @@ func NewServer(d Deps) *mcp.Server {
 		Annotations: input,
 	}, d.mouse)
 	d.addManage(s)
+	d.addHelp(s)
 	return s
 }
 
@@ -103,7 +105,7 @@ func (d Deps) list(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mc
 		return nil, listOut{}, aerr
 	}
 	out := listOut{VMs: []vmOut{}, Permitted: []policy.Permission{}}
-	for _, p := range []policy.Permission{policy.Input, policy.Power, policy.Checkpoint, policy.Exec} {
+	for _, p := range policy.Permissions {
 		if d.Policy.Check(p) == nil {
 			out.Permitted = append(out.Permitted, p)
 		}
@@ -194,8 +196,8 @@ func (d Deps) mouse(ctx context.Context, _ *mcp.CallToolRequest, in mouseIn) (*m
 	switch in.Action {
 	case "move", "click", "double_click", "right_click":
 	case "scroll":
-		if in.Scroll == 0 || in.Scroll < -50 || in.Scroll > 50 {
-			err = errors.New("scroll must be between -50 and 50, and not 0")
+		if in.Scroll == 0 || in.Scroll < -maxScroll || in.Scroll > maxScroll {
+			err = fmt.Errorf("scroll must be between -%d and %d, and not 0", maxScroll, maxScroll)
 		}
 	default:
 		in.Action = "invalid action"
