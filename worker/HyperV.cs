@@ -9,13 +9,16 @@ namespace Tweezers.Worker;
 internal sealed class OperationException(string message) : Exception(message);
 
 /// <summary>Hyper-V operations through the WMI v2 provider.</summary>
-internal sealed class HyperV
+internal sealed partial class HyperV
 {
-    // Pixels that may differ between two captures of a still screen, such as a blinking caret.
-    private const int StillPixels = 128;
+    // Pixels that may differ between two half-size captures of a still screen, such as a blinking caret.
+    private const int StillPixels = 32;
     private const int PollMs = 100;
     // One step of the wheel (WHEEL_DELTA). The guest ignores smaller values without an error.
     private const int WheelStep = 120;
+    private const uint JobStarted = 4096;
+    private const ushort StateRunning = 2;
+    private const ushort StateOff = 3;
 
     private ManagementScope? _scope;
 
@@ -60,44 +63,53 @@ internal sealed class HyperV
 
     public Screen Capture(string vm, int settleMs, int timeoutMs)
     {
-        using var system = System(vm);
+        using var system = Running(vm);
         using var video = Device(system, "Msvm_VideoHead");
-        using var settings = Related(system, "Msvm_VirtualSystemSettingData", "Msvm_SettingsDefineState")
-            ?? throw new OperationException("the VM has no active settings");
-        using var service = Service();
+        using var settings = ActiveSettings(vm);
+        using var service = Service("Msvm_VirtualSystemManagementService");
 
+        bool settled = settleMs <= 0 || WaitUntilStill(service, settings, video, settleMs, timeoutMs);
+        var screen = CaptureOnce(service, settings, video, 1);
+        screen.Settled = settled;
+        return screen;
+    }
+
+    /// <summary>
+    /// Waits until the screen stops changing. It compares half-size captures, which the provider returns
+    /// about ten times faster than full ones. The caller captures the result afterwards, so a change that
+    /// is too small to count, such as one typed character, is still in it.
+    /// </summary>
+    private static bool WaitUntilStill(ManagementObject service, ManagementObject settings, ManagementObject video, int settleMs, int timeoutMs)
+    {
         var clock = Stopwatch.StartNew();
         // Each frame is compared with the frame of the last visible change, so that slow changes add up.
-        // The newest frame is returned: a change too small to count, such as one typed character, is still in it.
-        var newest = CaptureOnce(service, settings, video);
-        var baseline = newest;
+        var baseline = CaptureOnce(service, settings, video, 2);
         long still = clock.ElapsedMilliseconds;
         while (clock.ElapsedMilliseconds - still < settleMs)
         {
             if (clock.ElapsedMilliseconds >= timeoutMs)
-                return newest;
+                return false;
             Thread.Sleep(PollMs);
-            newest = CaptureOnce(service, settings, video);
-            if (!SameScreen(baseline, newest))
+            var frame = CaptureOnce(service, settings, video, 2);
+            if (!SameScreen(baseline, frame))
             {
-                baseline = newest;
+                baseline = frame;
                 still = clock.ElapsedMilliseconds;
             }
         }
-        newest.Settled = true;
-        return newest;
+        return true;
     }
 
     public void TypeText(string vm, string text)
     {
-        using var system = System(vm);
+        using var system = Running(vm);
         using var keyboard = Device(system, "Msvm_Keyboard");
         Invoke(keyboard, "TypeText", ("asciiText", text));
     }
 
     public void PressKeys(string vm, uint[] modifiers, uint key)
     {
-        using var system = System(vm);
+        using var system = Running(vm);
         using var keyboard = Device(system, "Msvm_Keyboard");
         var pressed = new Stack<uint>();
         try
@@ -119,14 +131,14 @@ internal sealed class HyperV
 
     public void CtrlAltDel(string vm)
     {
-        using var system = System(vm);
+        using var system = Running(vm);
         using var keyboard = Device(system, "Msvm_Keyboard");
         Invoke(keyboard, "TypeCtrlAltDel");
     }
 
     public void Mouse(string vm, string action, int x, int y, int delta)
     {
-        using var system = System(vm);
+        using var system = Running(vm);
         using var video = Device(system, "Msvm_VideoHead");
         var (width, height) = Resolution(video);
         if (x < 0 || y < 0 || x >= width || y >= height)
@@ -157,11 +169,12 @@ internal sealed class HyperV
         }
     }
 
-    private static Screen CaptureOnce(ManagementObject service, ManagementObject settings, ManagementObject video)
+    private static Screen CaptureOnce(ManagementObject service, ManagementObject settings, ManagementObject video, int divisor)
     {
         // The provider rejects sizes above the current resolution, which the guest can change at any time.
         video.Get();
         var (width, height) = Resolution(video);
+        (width, height) = (width / divisor, height / divisor);
         using var result = Call(service, "GetVirtualSystemThumbnailImage",
             ("TargetSystem", settings.Path.Path), ("WidthPixels", (ushort)width), ("HeightPixels", (ushort)height));
         var data = (byte[]?)result["ImageData"];
@@ -205,23 +218,17 @@ internal sealed class HyperV
         return (width, height);
     }
 
-    private ManagementObject Service()
-    {
-        using var searcher = new ManagementObjectSearcher(Scope,
-            new ObjectQuery("SELECT * FROM Msvm_VirtualSystemManagementService"));
-        return First(searcher.Get()) ?? throw new OperationException("the Hyper-V management service was not found");
-    }
+    private ManagementObject Service(string cls) =>
+        Query($"SELECT * FROM {cls}") ?? throw new OperationException($"{cls} was not found");
 
-    private ManagementObject System(string vm)
+    private ManagementObject System(string vm) =>
+        Query($"SELECT * FROM Msvm_ComputerSystem WHERE Name='{Id(vm)}'") ?? throw new OperationException("the VM was not found");
+
+    private ManagementObject Running(string vm)
     {
-        // The GUID round trip also keeps the value from changing the query.
-        if (!Guid.TryParse(vm, out var id))
-            throw new OperationException("the VM ID is not a GUID");
-        using var searcher = new ManagementObjectSearcher(Scope,
-            new ObjectQuery($"SELECT * FROM Msvm_ComputerSystem WHERE Name='{id.ToString().ToUpperInvariant()}'"));
-        var system = First(searcher.Get()) ?? throw new OperationException("the VM was not found");
+        var system = System(vm);
         var state = (ushort)system["EnabledState"];
-        if (state != 2)
+        if (state != StateRunning)
         {
             system.Dispose();
             throw new OperationException($"the VM is not running (state: {StateName(state)})");
@@ -229,11 +236,23 @@ internal sealed class HyperV
         return system;
     }
 
-    private static ManagementObject Device(ManagementObject system, string cls) =>
-        Related(system, cls, null) ?? throw new OperationException($"the VM has no {cls}");
+    // Queries by key are several times faster than following the associations of the VM.
+    private ManagementObject Device(ManagementObject system, string cls) =>
+        Query($"SELECT * FROM {cls} WHERE SystemName='{system["Name"]}'") ?? throw new OperationException($"the VM has no {cls}");
 
-    private static ManagementObject? Related(ManagementObject system, string cls, string? association) =>
-        First(system.GetRelated(cls, association, null, null, null, null, false, null));
+    private ManagementObject ActiveSettings(string vm) =>
+        Query($"SELECT * FROM Msvm_VirtualSystemSettingData WHERE InstanceID='Microsoft:{Id(vm)}'")
+            ?? throw new OperationException("the VM has no active settings");
+
+    private ManagementObject? Query(string query)
+    {
+        using var searcher = new ManagementObjectSearcher(Scope, new ObjectQuery(query));
+        return First(searcher.Get());
+    }
+
+    /// <summary>Returns the GUID as Hyper-V writes it. The round trip also keeps the value from changing a query.</summary>
+    private static string Id(string id) =>
+        Guid.TryParse(id, out var guid) ? guid.ToString().ToUpperInvariant() : throw new OperationException("the ID is not a GUID");
 
     private static ManagementObject? First(ManagementObjectCollection items)
     {
@@ -258,7 +277,7 @@ internal sealed class HyperV
             input![name] = value;
         var result = target.InvokeMethod(method, input, null);
         uint code = Convert.ToUInt32(result["ReturnValue"]);
-        if (code != 0)
+        if (code != 0 && code != JobStarted)
         {
             result.Dispose();
             throw new OperationException($"{method} failed: {code}{Explain(code)}");

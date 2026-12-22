@@ -11,13 +11,12 @@ import (
 	"os/exec"
 	"sync"
 	"time"
-	"unsafe"
 
-	"golang.org/x/sys/windows"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/job"
 )
 
 // callTimeout ends a worker that stopped answering, for example in a WMI call that never returns.
-// It must exceed the longest wait that a screen request may ask for.
+// The time that the request itself may wait is added to it.
 const callTimeout = 60 * time.Second
 
 // Client starts the worker on the first call and again after it ended.
@@ -46,7 +45,7 @@ func (c *Client) Call(ctx context.Context, req Request) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.call(ctx, req, c.timeout)
+	return p.call(ctx, req, c.timeout+time.Duration(req.TimeoutMs)*time.Millisecond)
 }
 
 // Close ends the worker. Later calls fail.
@@ -88,7 +87,7 @@ func (c *Client) process() (*process, error) {
 type process struct {
 	cmd   *exec.Cmd
 	stdin io.WriteCloser
-	job   windows.Handle
+	job   *job.Job
 
 	writeMu sync.Mutex // keeps request lines whole
 
@@ -110,23 +109,11 @@ func start(path string, args []string) (*process, error) {
 	if err != nil {
 		return nil, err
 	}
-	job, err := newJob()
+	j, err := job.Start(cmd)
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		windows.CloseHandle(job)
-		return nil, err
-	}
-	p := &process{cmd: cmd, stdin: stdin, job: job, pending: map[int64]chan *Response{}, done: make(chan struct{})}
-	// The job ends the worker when tweezers is killed. The worker starts no processes, so the gap between
-	// Start and the assignment does not matter; there the end of standard input ends it.
-	if err := assign(job, cmd.Process.Pid); err != nil {
-		cmd.Process.Kill()
-		cmd.Wait()
-		windows.CloseHandle(job)
-		return nil, err
-	}
+	p := &process{cmd: cmd, stdin: stdin, job: j, pending: map[int64]chan *Response{}, done: make(chan struct{})}
 	go p.read(stdout)
 	return p, nil
 }
@@ -152,7 +139,7 @@ func (p *process) read(stdout io.Reader) {
 	}
 	p.kill()
 	p.cmd.Wait()
-	windows.CloseHandle(p.job)
+	p.job.Close()
 	close(p.done)
 }
 
@@ -222,29 +209,4 @@ func (p *process) stop() {
 		p.kill()
 		<-p.done
 	}
-}
-
-func newJob() (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, err
-	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
-	}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
-		windows.CloseHandle(job)
-		return 0, err
-	}
-	return job, nil
-}
-
-func assign(job windows.Handle, pid int) error {
-	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(h)
-	return windows.AssignProcessToJobObject(job, h)
 }

@@ -1,4 +1,4 @@
-// Package policy decides which VMs the agent may use and whether it may send input.
+// Package policy decides which VMs the agent may use and what it may do with them.
 package policy
 
 import (
@@ -15,6 +15,12 @@ type Policy struct {
 	AllowVMs []string
 	// AllowInput permits keyboard and mouse input.
 	AllowInput bool
+	// AllowPower permits starting and stopping VMs.
+	AllowPower bool
+	// AllowCheckpoint permits listing, creating, applying and deleting checkpoints.
+	AllowCheckpoint bool
+	// AllowExec permits running PowerShell in the guest.
+	AllowExec bool
 }
 
 // Allowed reports whether vm is on the allowlist.
@@ -27,12 +33,42 @@ func (p Policy) Allowed(vm worker.VM) bool {
 	return false
 }
 
-// CheckInput returns an error when input is not permitted.
-func (p Policy) CheckInput() error {
-	if !p.AllowInput {
-		return errors.New("input is disabled; the user can enable it by starting tweezers with --allow-input")
+// Permission is something that the user permits for all allowed VMs with an option of the same name.
+type Permission string
+
+const (
+	Input      Permission = "input"
+	Power      Permission = "power"
+	Checkpoint Permission = "checkpoint"
+	Exec       Permission = "exec"
+)
+
+// Check returns an error when need is not permitted.
+func (p Policy) Check(need Permission) error {
+	if map[Permission]bool{Input: p.AllowInput, Power: p.AllowPower, Checkpoint: p.AllowCheckpoint, Exec: p.AllowExec}[need] {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("this is disabled; the user can enable it by starting tweezers with --allow-%s", need)
+}
+
+// ResolveCheckpoint returns the checkpoint that nameOrID names. Names are not unique.
+func ResolveCheckpoint(list []worker.Checkpoint, nameOrID string) (worker.Checkpoint, error) {
+	var found []worker.Checkpoint
+	for _, c := range list {
+		if strings.EqualFold(c.ID, nameOrID) {
+			return c, nil
+		}
+		if c.Name == nameOrID {
+			found = append(found, c)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return worker.Checkpoint{}, errors.New("the checkpoint was not found")
+	}
+	return worker.Checkpoint{}, fmt.Errorf("%d checkpoints have this name; use the ID from vm_checkpoint_list", len(found))
 }
 
 // Resolve returns the allowed VM that nameOrID names. VM names are not unique in Hyper-V, so a name

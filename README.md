@@ -19,14 +19,19 @@ This project is at an early stage.
 | `vm_type` | Type printable ASCII text |
 | `vm_key` | Press a key or combination, such as `win+r` or `ctrl+alt+delete` |
 | `vm_mouse` | Move, click, double-click, right-click or scroll at a pixel |
+| `vm_power` | Start, shut down, restart or turn off |
+| `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` | Work with checkpoints |
+| `vm_exec` | Run a PowerShell script in a Windows guest and return its output, without a network (PowerShell Direct) |
 
 Table: Tools
 
 Input tools wait until the screen stops changing and return it.
 
-### Build and register
+### Install
 
-Building needs Go 1.26 or later, the .NET 10 SDK, and GNU Make. `make build` writes `tweezers.exe` and `tweezers-worker.exe` to `dist/`. Keep the two files in the same directory. Running them needs neither Go nor .NET.
+Archives with both executables are attached to the [releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases), with `SHA256SUMS` and a build provenance attestation. The executables are not signed.
+
+To build them yourself, you need Go 1.26 or later, the .NET 10 SDK, and GNU Make. `make build` writes `tweezers.exe` and `tweezers-worker.exe` to `dist/`. Keep the two files in the same directory. Running them needs neither Go nor .NET.
 
 ```shell
 claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
@@ -34,13 +39,21 @@ claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm -
 
 The user must be in Hyper-V Administrators or Administrators. With Hyper-V Administrators, elevation is not needed.
 
+`vm_exec` signs in to the guest with an account that you store once per VM. It is kept in Windows Credential Manager, and no tool returns it.
+
+```shell
+tweezers credential set my-test-vm
+```
+
 ### Safety
 
 An agent that can accept UAC prompts has administrator rights in the VM.
 
 - Only VMs named with `--allow-vm` (name or ID, repeatable) can be used. Without it, no VM can be used.
-- Without `--allow-input`, the VMs can only be viewed.
-- `--audit-log FILE` records each tool call as JSON Lines. Typed text is not recorded, only its length.
+- By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools.
+- Only checkpoints that tweezers created can be deleted. Applying any checkpoint loses the current state of the VM.
+- `--audit-log FILE` records each tool call as JSON Lines. Typed text and scripts are not recorded, only their length.
+- Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
 
 ### Verified scope
 
@@ -49,10 +62,12 @@ An agent that can accept UAC prompts has administrator rights in the VM.
 | Screen, keys, text, click, right-click and scroll | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2, 1024x768) |
 | Reading and accepting a UAC prompt | Verified | Same as above |
 | Sign-in screen | Verified | Same as above, with the same WMI methods called from PowerShell |
-| Double-click, `ctrl+alt+delete` | Unverified | None |
-| Resolutions above 1024x768 | Unverified | None |
+| Double-click, `ctrl+alt+delete` | Verified | Same as above |
+| Resolutions of 1366x768 and 1920x1080 | Verified | Same as above |
+| `vm_exec` with a local administrator, including Japanese output, exit codes, errors and the time limit | Verified | Same as above |
+| Power and checkpoints | Unverified | The checks before Hyper-V is called are covered by automated tests |
 | While an enhanced session is connected | Unverified | None |
-| Guests with a keyboard layout other than the one tested, Linux guests, Windows Server hosts | Unverified | None |
+| Guests with a keyboard layout other than Japanese, Linux guests, Windows Server hosts | Unverified | None |
 
 Table: Verified scope
 
@@ -60,7 +75,8 @@ Table: Verified scope
 
 - Windows x64 hosts only, and only VMs on the same host.
 - Text that is not ASCII cannot be typed.
-- Starting and stopping VMs, checkpoints, and running commands inside the guest are not provided.
+- `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
+- Copying files to and from the guest is not provided.
 
 ## 日本語
 
@@ -79,14 +95,19 @@ Hyper-V の VM を、ホストから小さく正確につまんで操作する�
 | `vm_type` | 印字可能な ASCII 文字列を入力する |
 | `vm_key` | `win+r` や `ctrl+alt+delete` などのキーを押す |
 | `vm_mouse` | 指定したピクセルで移動、クリック、ダブルクリック、右クリック、スクロールをする |
+| `vm_power` | 起動、シャットダウン、再起動、電源断をする |
+| `vm_checkpoint_list`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete` | チェックポイントを扱う |
+| `vm_exec` | Windows ゲストの中で PowerShell のスクリプトを実行し、出力を返す。ネットワークは使わない (PowerShell Direct) |
 
 Table: ツール
 
 入力のツールは、画面の変化が止まるまで待ってから、その画面を返します。
 
-### ビルドと登録
+### 導入
 
-ビルドには Go 1.26 以降、.NET 10 SDK、GNU Make が必要です。`make build` を実行すると、`dist/` に `tweezers.exe` と `tweezers-worker.exe` ができます。2 つのファイルは同じディレクトリに置きます。実行には Go も .NET も要りません。
+2 つの実行ファイルをまとめた zip を [Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases) に添付しています。`SHA256SUMS` と、ビルド元を証明する記録 (attestation) も付きます。実行ファイルに署名はありません。
+
+自分でビルドするには、Go 1.26 以降、.NET 10 SDK、GNU Make が必要です。`make build` を実行すると、`dist/` に `tweezers.exe` と `tweezers-worker.exe` ができます。2 つのファイルは同じディレクトリに置きます。実行には Go も .NET も要りません。
 
 ```shell
 claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
@@ -94,13 +115,21 @@ claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm -
 
 実行するユーザーは、Hyper-V Administrators か Administrators に入っている必要があります。Hyper-V Administrators に入っていれば、昇格は不要です。
 
+`vm_exec` は、VM ごとに一度だけ登録したアカウントでゲストにサインインします。アカウントは Windows の資格情報マネージャーに保存し、どのツールからも返しません。
+
+```shell
+tweezers credential set my-test-vm
+```
+
 ### 安全性
 
 UAC のプロンプトを承認できるエージェントは、VM の管理者権限を持つのと同じです。
 
 - `--allow-vm` (名前か ID、複数指定可) で指定した VM だけを使えます。指定しなければ、どの VM も使えません。
-- `--allow-input` を付けなければ、画面を見ることしかできません。
-- `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列は記録せず、文字数だけを残します。
+- 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。
+- 削除できるのは、tweezers が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
+- `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列とスクリプトは記録せず、長さだけを残します。
+- ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。
 
 ### 検証済みの範囲
 
@@ -109,10 +138,12 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 | 画面、キー、文字列、クリック、右クリック、スクロール | 検証済 | 実機 (Windows 11 ホスト、昇格なし。Windows 11 ゲスト、第 2 世代、1024x768) |
 | UAC のプロンプトの取得と承認 | 検証済 | 同上 |
 | サインイン画面 | 検証済 | 同上。同じ WMI のメソッドを PowerShell から呼び出して確認 |
-| ダブルクリック、`ctrl+alt+delete` | 未検証 | なし |
-| 1024x768 を超える解像度 | 未検証 | なし |
+| ダブルクリック、`ctrl+alt+delete` | 検証済 | 同上 |
+| 1366x768 と 1920x1080 の解像度 | 検証済 | 同上 |
+| ローカルの管理者での `vm_exec` (日本語の出力、終了コード、エラー、時間切れを含む) | 検証済 | 同上 |
+| 電源とチェックポイント | 未検証 | Hyper-V を呼ぶ前の検査は自動テストで確認 |
 | 拡張セッションの接続中 | 未検証 | なし |
-| 確認した環境と異なるキーボード配列のゲスト、Linux ゲスト、Windows Server ホスト | 未検証 | なし |
+| 日本語以外のキーボード配列のゲスト、Linux ゲスト、Windows Server ホスト | 未検証 | なし |
 
 Table: 検証済みの範囲
 
@@ -120,7 +151,8 @@ Table: 検証済みの範囲
 
 - Windows x64 のホスト専用で、同じホストの VM だけを扱います。
 - ASCII 以外の文字は入力できません。
-- VM の起動と停止、チェックポイント、ゲスト内のコマンド実行は提供していません。
+- `vm_exec` が使えるのは Windows ゲストだけです。コンソールの文字コードと異なる UTF-8 を出力するプログラムでは、文字化けすることがあります。
+- ゲストとのファイルのコピーは提供していません。
 
 ## License
 

@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Tweezers.Worker;
 
-const int ProtocolVersion = 1;
+const int ProtocolVersion = 2;
 
 if (args is ["--self-test"])
     return SelfTest.Run();
@@ -73,6 +73,21 @@ void Handle(Request r, Response response)
             break;
         case "mouse":
             hyperv.Mouse(Vm(r), r.Action ?? "", r.X, r.Y, r.Delta);
+            break;
+        case "power":
+            hyperv.Power(Vm(r), r.Action ?? "", r.TimeoutMs);
+            break;
+        case "checkpoints":
+            response.Checkpoints = hyperv.Checkpoints(Vm(r));
+            break;
+        case "checkpoint_create":
+            response.Checkpoints = [hyperv.CreateCheckpoint(Vm(r), r.Text ?? "", r.TimeoutMs)];
+            break;
+        case "checkpoint_apply":
+            hyperv.ApplyCheckpoint(Vm(r), r.Checkpoint ?? "", r.TimeoutMs);
+            break;
+        case "checkpoint_delete":
+            hyperv.DeleteCheckpoint(Vm(r), r.Checkpoint ?? "", r.TimeoutMs);
             break;
         default:
             throw new OperationException($"unknown operation: {r.Op}");

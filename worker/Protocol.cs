@@ -10,6 +10,7 @@ internal sealed class Request
     /// <summary>VM ID (GUID). Names are resolved by the front end, which also enforces the allowlist.</summary>
     public string? Vm { get; set; }
     public string? Text { get; set; }
+    public string? Checkpoint { get; set; }
     public uint[]? Modifiers { get; set; }
     public uint Key { get; set; }
     public string? Action { get; set; }
@@ -30,6 +31,7 @@ internal sealed class Response
     public Hello? Hello { get; set; }
     public List<VmInfo>? Vms { get; set; }
     public Screen? Screen { get; set; }
+    public List<CheckpointInfo>? Checkpoints { get; set; }
 }
 
 internal sealed class Hello
@@ -42,6 +44,18 @@ internal sealed class VmInfo
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string State { get; set; } = "";
+}
+
+internal sealed class CheckpointInfo
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Parent { get; set; }
+    public string Created { get; set; } = "";
+    /// <summary>The VM runs on from this checkpoint.</summary>
+    public bool Current { get; set; }
+    /// <summary>Created by tweezers.</summary>
+    public bool Own { get; set; }
 }
 
 internal sealed class Screen

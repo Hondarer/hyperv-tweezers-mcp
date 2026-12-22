@@ -3,31 +3,33 @@
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
-	ID        int64    `json:"id"`
-	Op        string   `json:"op"`
-	VM        string   `json:"vm,omitempty"`
-	Text      string   `json:"text,omitempty"`
-	Modifiers []uint32 `json:"modifiers,omitempty"`
-	Key       uint32   `json:"key,omitempty"`
-	Action    string   `json:"action,omitempty"`
-	X         int      `json:"x,omitempty"`
-	Y         int      `json:"y,omitempty"`
-	Delta     int      `json:"delta,omitempty"`
-	SettleMs  int      `json:"settleMs,omitempty"`
-	TimeoutMs int      `json:"timeoutMs,omitempty"`
+	ID         int64    `json:"id"`
+	Op         string   `json:"op"`
+	VM         string   `json:"vm,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Checkpoint string   `json:"checkpoint,omitempty"`
+	Modifiers  []uint32 `json:"modifiers,omitempty"`
+	Key        uint32   `json:"key,omitempty"`
+	Action     string   `json:"action,omitempty"`
+	X          int      `json:"x,omitempty"`
+	Y          int      `json:"y,omitempty"`
+	Delta      int      `json:"delta,omitempty"`
+	SettleMs   int      `json:"settleMs,omitempty"`
+	TimeoutMs  int      `json:"timeoutMs,omitempty"`
 }
 
 // Response is the result of the request with the same ID.
 type Response struct {
-	ID     int64   `json:"id"`
-	Error  string  `json:"error"`
-	Hello  *Hello  `json:"hello"`
-	VMs    []VM    `json:"vms"`
-	Screen *Screen `json:"screen"`
+	ID          int64        `json:"id"`
+	Error       string       `json:"error"`
+	Hello       *Hello       `json:"hello"`
+	VMs         []VM         `json:"vms"`
+	Screen      *Screen      `json:"screen"`
+	Checkpoints []Checkpoint `json:"checkpoints"`
 }
 
 // Hello is the answer to the first request.
@@ -40,6 +42,16 @@ type VM struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
+}
+
+// Checkpoint is a checkpoint of a VM.
+type Checkpoint struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Parent  string `json:"parent,omitempty" jsonschema:"ID of the checkpoint before this one"`
+	Created string `json:"created"`
+	Current bool   `json:"current" jsonschema:"the VM runs on from this checkpoint"`
+	Own     bool   `json:"own" jsonschema:"created by tweezers, so that it can be deleted"`
 }
 
 // Screen is a captured screen. RGB565 is little endian without padding.

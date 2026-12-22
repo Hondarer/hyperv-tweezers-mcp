@@ -33,6 +33,18 @@ internal static class SelfTest
             var a = new Screen { Width = 2, Height = 1, Rgb565 = pixels };
             return pixels is [1, 2, 3, 4] && HyperV.SameScreen(a, a);
         });
+        ok &= Check("embedded instance", () =>
+        {
+            // Naming a checkpoint sends a modified instance as text.
+            using var env = new ManagementClass(@"root\cimv2", "Win32_Environment", null);
+            using var instance = env.CreateInstance();
+            instance["Name"] = "tweezers-self-test"; // not saved
+            return instance.GetText(TextFormat.WmiDtd20).Contains("tweezers-self-test");
+        });
+        ok &= Check("checkpoint ID", () =>
+            HyperV.CheckpointId("Microsoft:0CF90289-2A83-40CF-A4FF-A6897207CF17") == "0cf90289-2a83-40cf-a4ff-a6897207cf17"
+            && HyperV.CheckpointId("\\\\HOST\\root\\virtualization\\v2:Msvm_VirtualSystemSettingData.InstanceID=\"Microsoft:0CF90289-2A83-40CF-A4FF-A6897207CF17\"") == "0cf90289-2a83-40cf-a4ff-a6897207cf17"
+            && HyperV.CheckpointId(null) is null);
         ok &= Check("JSON", () =>
         {
             var request = JsonSerializer.Deserialize("""{"id":7,"op":"keys","modifiers":[91],"key":82}""", ProtocolJson.Default.Request);

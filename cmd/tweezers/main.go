@@ -1,6 +1,6 @@
 // tweezers is an MCP server that operates Hyper-V virtual machines from the host:
 //
-//	tweezers --mcp --allow-vm NAME [--allow-input]
+//	tweezers --mcp --allow-vm NAME [--allow-input] [--allow-power] [--allow-checkpoint] [--allow-exec]
 //
 // Standard output carries MCP JSON-RPC only; diagnostics go to standard error.
 package main
@@ -19,6 +19,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/audit"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/guest"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/tools"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
@@ -26,6 +28,7 @@ import (
 )
 
 const usage = `usage: tweezers --mcp --allow-vm NAME [options]
+       tweezers credential set|delete|list    guest accounts for vm_exec
        tweezers version
 
 tweezers is an MCP server on standard input and output that operates Hyper-V virtual machines
@@ -64,8 +67,11 @@ func parse(args []string, stderr io.Writer) (options, error) {
 		o.policy.AllowVMs = append(o.policy.AllowVMs, s)
 		return nil
 	})
-	fs.BoolVar(&o.policy.AllowInput, "allow-input", false, "allow keyboard and mouse input; without it the VMs can only be viewed")
-	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text is not recorded)")
+	fs.BoolVar(&o.policy.AllowInput, "allow-input", false, "allow keyboard and mouse input; without this and the options below the VMs can only be viewed")
+	fs.BoolVar(&o.policy.AllowPower, "allow-power", false, "allow starting and stopping the VMs")
+	fs.BoolVar(&o.policy.AllowCheckpoint, "allow-checkpoint", false, "allow listing, creating and applying checkpoints, and deleting those that tweezers created")
+	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running PowerShell in the VMs with the accounts of \"tweezers credential\"")
+	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text and scripts are not recorded)")
 	fs.StringVar(&o.worker, "worker", "", "`path` of tweezers-worker.exe (default: next to tweezers.exe)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -82,6 +88,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version.Version)
 		return 0
 	}
+	if len(args) > 0 && args[0] == "credential" {
+		return credentialMain(args[1:], stdout, stderr)
+	}
 	o, err := parse(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -97,19 +106,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func serve(o options) error {
-	if o.worker == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		o.worker = filepath.Join(filepath.Dir(exe), "tweezers-worker.exe")
-	}
-	path, err := filepath.Abs(o.worker)
+	path, err := workerPath(o.worker)
 	if err != nil {
 		return err
-	}
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("the worker was not found: %w", err)
 	}
 	var logger *audit.Logger
 	if o.auditLog != "" {
@@ -120,12 +119,44 @@ func serve(o options) error {
 	}
 	client := worker.NewClient(path)
 	defer client.Close()
+	manage := worker.NewClient(path) // started with the first power or checkpoint operation
+	defer manage.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	server := tools.NewServer(tools.Deps{Worker: client, Policy: o.policy, Audit: logger})
+	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Exec: execInGuest, Policy: o.policy, Audit: logger})
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 		return err
 	}
 	return nil
+}
+
+// workerPath returns the absolute path of the worker, which is next to this executable by default.
+func workerPath(path string) (string, error) {
+	if path == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(filepath.Dir(exe), "tweezers-worker.exe")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("the worker was not found: %w", err)
+	}
+	return path, nil
+}
+
+func execInGuest(ctx context.Context, vm worker.VM, script string) (*guest.Result, error) {
+	c, err := cred.Get(vm.ID)
+	if errors.Is(err, cred.ErrNotFound) {
+		return nil, errors.New("no account is stored for this VM; the user can store one with: tweezers credential set VM")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the stored account: %w", err)
+	}
+	return guest.Run(ctx, c, script)
 }
