@@ -1,7 +1,9 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# MSBuild would read VERSION from the environment and reject a tag name such as v1.0.0.
+unexport VERSION
 LDFLAGS := -s -w -X github.com/hondarer/hyperv-tweezers-mcp/internal/version.Version=$(VERSION)
 
-.PHONY: all build tweezers worker worker-test test vet clean
+.PHONY: all build tweezers worker worker-test release test vet clean
 
 all: vet test build worker-test
 
@@ -17,6 +19,10 @@ worker:
 # Trimming mistakes appear only when the published exe runs, so this runs it. It needs no Hyper-V.
 worker-test: worker
 	./dist/tweezers-worker.exe --self-test
+
+# Pack both executables into dist/release/ (needs PowerShell 7).
+release: build worker-test
+	pwsh -NoProfile -File scripts/release.ps1 -Version $(VERSION)
 
 test:
 	go test ./...
