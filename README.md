@@ -65,7 +65,8 @@ An agent that can accept UAC prompts has administrator rights in the VM.
 | Double-click, `ctrl+alt+delete` | Verified | Same as above |
 | Resolutions of 1366x768 and 1920x1080 | Verified | Same as above |
 | `vm_exec` with a local administrator, including Japanese output, exit codes, errors and the time limit | Verified | Same as above |
-| Power and checkpoints | Unverified | The checks before Hyper-V is called are covered by automated tests |
+| Power, and creating, applying and deleting standard checkpoints | Verified | Same as above |
+| Production checkpoints | Unverified | None |
 | While an enhanced session is connected | Unverified | None |
 | Guests with a keyboard layout other than Japanese, Linux guests, Windows Server hosts | Unverified | None |
 
@@ -141,7 +142,8 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 | ダブルクリック、`ctrl+alt+delete` | 検証済 | 同上 |
 | 1366x768 と 1920x1080 の解像度 | 検証済 | 同上 |
 | ローカルの管理者での `vm_exec` (日本語の出力、終了コード、エラー、時間切れを含む) | 検証済 | 同上 |
-| 電源とチェックポイント | 未検証 | Hyper-V を呼ぶ前の検査は自動テストで確認 |
+| 電源の操作と、標準チェックポイントの作成、適用、削除 | 検証済 | 同上 |
+| 運用チェックポイント | 未検証 | なし |
 | 拡張セッションの接続中 | 未検証 | なし |
 | 日本語以外のキーボード配列のゲスト、Linux ゲスト、Windows Server ホスト | 未検証 | なし |
 

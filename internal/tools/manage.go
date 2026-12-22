@@ -46,7 +46,7 @@ func (d Deps) addManage(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "vm_checkpoint_apply",
 		Description: "Return a VM to a checkpoint. Everything since then is lost unless another checkpoint holds it. " +
-			"The VM must be off; it is off or saved afterwards, so start it with vm_power.",
+			"The VM must be off or saved, and is so afterwards, so start it with vm_power.",
 		Annotations: destructive,
 	}, d.checkpointApply)
 	mcp.AddTool(s, &mcp.Tool{

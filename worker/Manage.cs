@@ -124,8 +124,8 @@ internal sealed partial class HyperV
     {
         using (var system = System(vm))
         {
-            if ((ushort)system["EnabledState"] != StateOff)
-                throw new OperationException("the VM must be off before a checkpoint is applied; use vm_power turn_off first, since its current state is lost anyway");
+            if ((ushort)system["EnabledState"] is not (StateOff or StateSaved))
+                throw new OperationException("the VM must be off or saved before a checkpoint is applied; use vm_power turn_off first, since its current state is lost anyway");
         }
         using var checkpoint = Checkpoint(vm, id);
         using var snapshots = Service("Msvm_VirtualSystemSnapshotService");

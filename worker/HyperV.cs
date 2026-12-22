@@ -19,6 +19,7 @@ internal sealed partial class HyperV
     private const uint JobStarted = 4096;
     private const ushort StateRunning = 2;
     private const ushort StateOff = 3;
+    private const ushort StateSaved = 6;
 
     private ManagementScope? _scope;
 
@@ -299,7 +300,7 @@ internal sealed partial class HyperV
         2 => "running",
         3 => "off",
         4 => "stopping",
-        6 => "saved",
+        StateSaved => "saved",
         9 => "paused",
         10 => "starting",
         _ => $"other ({state})",
