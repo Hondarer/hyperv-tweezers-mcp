@@ -70,7 +70,7 @@ An agent that can accept UAC prompts has administrator rights in the VM.
 | English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
 | While an enhanced session is connected | Verified | Same as above. See the limitations |
 | Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
-| Other Linux distributions and Wayland, Windows Server hosts | Unverified | None |
+| Other Linux distributions and Wayland | Unverified | None |
 
 Table: Verified scope
 
@@ -152,7 +152,7 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 | ゲストの英語配列とドイツ語配列 | 検証済 | 同上。`vm_type` で印字可能な ASCII 文字をすべて確認 |
 | 拡張セッションの接続中 | 検証済 | 同上。制限を参照 |
 | Linux ゲストの画面、キー、文字列、マウス、電源、標準チェックポイント | 検証済 | 同じホスト。Debian 13 ライブ版 (Xfce)、第 2 世代。GRUB と文字コンソールも確認。文字列は英語配列と日本語配列で確認 |
-| ほかの Linux ディストリビューションと Wayland、Windows Server ホスト | 未検証 | なし |
+| ほかの Linux ディストリビューションと Wayland | 未検証 | なし |
 
 Table: 検証済みの範囲
 
