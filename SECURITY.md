@@ -24,7 +24,7 @@ When reporting, include as much of the following information as possible:
 
 - Affected version (`tweezers version`) and the Windows version of the host and the guest
 - Steps to reproduce or a proof of concept
-- Affected component (tools, permissions, stored accounts, audit log or `tweezers-worker`) and estimated impact
+- Affected component (tools, permissions, sessions, stored accounts, audit log or `tweezers-worker`) and estimated impact
 
 Do not include passwords or screens of real systems.
 

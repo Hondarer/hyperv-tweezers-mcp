@@ -18,6 +18,7 @@ It runs on Windows x64 hosts only and operates only VMs on the same host. This p
 - **A way back**: with checkpoints, an agent can try something and return the VM to its earlier state.
 - **Permits only what you choose**: only the VMs that you name can be used, and by default they can only be viewed.
 - **Explains itself**: `tweezers_help` gives the agent procedures and limits by topic.
+- **Works without MCP too**: an agent that can only run shell commands uses the same tools through a session that you start.
 
 ### Tools
 
@@ -37,27 +38,30 @@ Table: Tools
 
 Input tools wait until the screen stops changing and return it. For the inputs and outputs, what has been verified and the limitations, see the [Tools Reference](docs/en/tools.md).
 
-### Bundled skill
+### Bundled skills
 
-Table: Bundled skill
+Table: Bundled skills
 
 | Skill | Content |
 | --- | --- |
 | [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md) | Lets an agent check the requirements, prepare the registration command with the permissions you choose, and check the connection |
+| [`tweezers-cli`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-cli/SKILL.md) | Lets an agent that cannot use MCP operate VMs through shell commands |
 
 ### Quick start
 
 1. Download the zip from the [releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases), extract it, and keep `tweezers.exe` and `tweezers-worker.exe` in the same folder. To build them yourself, see the [Development Guide](docs/en/development.md#building).
 2. Check that you are a member of Hyper-V Administrators or Administrators ([Requirements](docs/en/user-guide.md#requirements)). With Hyper-V Administrators, elevation is not needed.
-3. Register `tweezers` with the agent. The following is for Claude Code; for others, see [Registering with an agent](docs/en/user-guide.md#registering-with-an-agent).
+3. Register `tweezers` with the agent. The following is for Claude Code; for others, `tweezers register` prints the settings ([Registering with an agent](docs/en/user-guide.md#registering-with-an-agent)).
 
     ```shell
-    claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+    claude mcp add tweezers "--" C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
     ```
 
 4. Tell the agent: "Use vm_list of tweezers and tell me which VMs you can use."
 
 `vm_exec` needs `--allow-exec` and an account that you store once per VM ([Storing a guest account](docs/en/user-guide.md#storing-a-guest-account)).
+
+If the agent cannot register MCP servers, see [Using tweezers from Agents That Cannot Register MCP Servers](docs/en/cli-without-mcp.md).
 
 ### Documentation
 
@@ -68,6 +72,7 @@ Table: Documentation
 | Document | Contents |
 | --- | --- |
 | [User Guide](docs/en/user-guide.md) | How it works, requirements, getting the executables, registering with agents, usage, troubleshooting |
+| [Using tweezers from Agents That Cannot Register MCP Servers](docs/en/cli-without-mcp.md) | Sessions, calling the tools from a shell, arguments, images, handling secrets, elevated terminals |
 | [Operations Guide](docs/en/operations.md) | Security model, choosing permissions, guest accounts, approval in the agent, audit log management, updating |
 | [Reference](docs/en/reference.md) | Startup options, subcommands, exit codes, behavior as an MCP server, audit log format |
 | [Tools Reference](docs/en/tools.md) | Common specification of all tools, tool list, tool inputs and outputs |
@@ -82,6 +87,7 @@ An agent that can accept UAC prompts has administrator rights in the VM. Use VMs
 - Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
 - `--audit-log FILE` records each tool call as JSON Lines. Typed text and scripts are not recorded, only their length.
 - Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
+- While a session for shell commands runs, every program that runs as you can operate the VMs within its permissions, even without elevation if the session is elevated.
 
 For details, see the [Operations Guide](docs/en/operations.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
@@ -109,6 +115,7 @@ Windows x64 のホスト専用で、同じホストの VM だけを扱います�
 - **元に戻せる**: チェックポイントを使い、試したあとで VM を前の状態に戻せます。
 - **選んだことだけを許可**: 指定した VM だけを使え、既定では画面を見ることしかできません。
 - **使い方を自分で案内**: `tweezers_help` が、手順と制限を話題ごとにエージェントへ伝えます。
+- **MCP なしでも使える**: シェルのコマンドしか使えないエージェントも、利用者が開始したセッションを通じて同じツールを使えます。
 
 ### ツール
 
@@ -135,20 +142,23 @@ Table: 同梱スキル
 | スキル | 内容 |
 | --- | --- |
 | [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md) | 必要なものの確認、選んだ許可での登録コマンドの用意、接続の確認をエージェントに任せる |
+| [`tweezers-cli`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-cli/SKILL.md) | MCP を使えないエージェントに、シェルのコマンドで VM を操作させる |
 
 ### クイック スタート
 
 1. [Releases](https://github.com/Hondarer/hyperv-tweezers-mcp/releases) から zip をダウンロードして展開し、`tweezers.exe` と `tweezers-worker.exe` を同じフォルダーに置きます。自分でビルドする場合は [開発ガイド](docs/ja/development.md#ビルド) を参照してください。
 2. 自分のユーザーが Hyper-V Administrators か Administrators に入っていることを確かめます ([必要なもの](docs/ja/user-guide.md#必要なもの))。Hyper-V Administrators に入っていれば、昇格は不要です。
-3. エージェントに登録します。次は Claude Code の例です。ほかは [エージェントへの登録](docs/ja/user-guide.md#エージェントへの登録) を参照してください。
+3. エージェントに登録します。次は Claude Code の例です。ほかのエージェント向けの設定は、`tweezers register` で表示できます ([エージェントへの登録](docs/ja/user-guide.md#エージェントへの登録))。
 
     ```shell
-    claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+    claude mcp add tweezers "--" C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
     ```
 
 4. エージェントに「tweezers の vm_list で、使える VM を教えて」と指示します。
 
 `vm_exec` を使うには、`--allow-exec` と、VM ごとに一度登録するアカウントが必要です ([ゲストのアカウントの登録](docs/ja/user-guide.md#ゲストのアカウントの登録))。
+
+エージェントが MCP サーバーを登録できない場合は、[MCP を登録できないエージェントからの利用](docs/ja/cli-without-mcp.md) を参照してください。
 
 ### ドキュメント
 
@@ -159,6 +169,7 @@ Table: ドキュメント
 | 文書 | 内容 |
 | --- | --- |
 | [利用ガイド](docs/ja/user-guide.md) | 仕組み、必要なもの、実行ファイルの入手、エージェントへの登録、使い方、トラブルシューティング |
+| [MCP を登録できないエージェントからの利用](docs/ja/cli-without-mcp.md) | セッション、シェルからのツールの呼び出し、引数、画像、秘密の扱い、昇格した端末 |
 | [運用ガイド](docs/ja/operations.md) | 安全性の考え方、許可の選び方、ゲストのアカウント、エージェント側の承認、操作ログの管理、更新 |
 | [リファレンス](docs/ja/reference.md) | 起動オプション、サブコマンド、終了コード、MCP サーバーとしての振る舞い、操作ログの形式 |
 | [ツール リファレンス](docs/ja/tools.md) | 全ツール共通の仕様、ツール一覧、各ツールの入出力 |
@@ -173,6 +184,7 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 - 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
 - `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列とスクリプトは記録せず、長さだけを残します。
 - ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。
+- シェルから使うためのセッションが動いている間は、同じユーザーとして動くすべてのプログラムが、許可した範囲で VM を操作できます。昇格したセッションでは、昇格していないプログラムも同じです。
 
 詳しくは [運用ガイド](docs/ja/operations.md) を参照してください。脆弱性の報告方法は [SECURITY.md](SECURITY.md) にあります。
 

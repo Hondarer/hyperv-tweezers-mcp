@@ -121,13 +121,28 @@ The account is kept in Windows Credential Manager, and no tool returns it. Use a
 
 The following examples permit reading the screen of the VM `my-test-vm` and keyboard and mouse input. Replace `C:\path\to` with the folder of the executables. For the options that permit other operations, see [Choosing permissions](operations.md#choosing-permissions).
 
+### Creating the registration
+
+`tweezers register` prints the command or the settings for the registration. It adds the quotes that names and paths with spaces need. It changes no settings.
+
+```shell
+C:\path\to\tweezers.exe register --agent claude --allow-vm my-test-vm --allow-input
+```
+
+CodeBlock: Printing the registration command for Claude Code
+
+`--agent` takes `claude`, `codex`, `copilot`, `vscode`, `agy` and `json` ([register](reference.md#register)). The following sections show what is printed and where it belongs.
+
 ### Claude Code
 
 ```shell
-claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+claude mcp add tweezers "--" C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
 ```
 
 CodeBlock: Registering with Claude Code
+
+> [!NOTE]
+> The quotes of `"--"` are needed. When `claude` was installed with npm and is run from PowerShell, PowerShell removes `--` without quotes.
 
 To let it use the read-only tools without approval, write the following in the settings file.
 
@@ -153,7 +168,7 @@ CodeBlock: Example of `.claude/settings.json`
   "servers": {
     "tweezers": {
       "type": "stdio",
-      "command": "C:/path/to/tweezers.exe",
+      "command": "C:\\path\\to\\tweezers.exe",
       "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
     }
   }
@@ -162,9 +177,51 @@ CodeBlock: Example of `.claude/settings.json`
 
 CodeBlock: Example of `.vscode/mcp.json`
 
+### Codex CLI
+
+```toml
+[mcp_servers.tweezers]
+command = "C:\\path\\to\\tweezers.exe"
+args = ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
+```
+
+CodeBlock: Example of `~/.codex/config.toml`
+
+### GitHub Copilot CLI
+
+```json
+{
+  "mcpServers": {
+    "tweezers": {
+      "type": "local",
+      "command": "C:\\path\\to\\tweezers.exe",
+      "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+CodeBlock: Example of `~/.copilot/mcp-config.json`
+
+### Antigravity
+
+```json
+{
+  "mcpServers": {
+    "tweezers": {
+      "command": "C:\\path\\to\\tweezers.exe",
+      "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
+    }
+  }
+}
+```
+
+CodeBlock: Example of `~/.gemini/config/mcp_config.json`
+
 ### Other agents
 
-Any agent that can register MCP servers on standard input and output works in the same way. Set the path of `tweezers.exe` as the command, and `--mcp` and the permission options as the arguments.
+Any agent that can register MCP servers on standard input and output works in the same way. `tweezers register --agent json` prints the command and the arguments.
 
 To let an agent do the checks for the registration, use the skill [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md).
 
@@ -222,8 +279,11 @@ Table: Verified scope
 
 | Target | Status | Method and environment |
 | --- | --- | --- |
-| Registration with Claude Code | Verified | Registered in Claude Code 2.1.355 on Windows 11 with a configuration file, and called `tweezers_help` |
-| Registration with VS Code | Unverified | None |
+| Registration with Claude Code | Verified | Claude Code 2.1.355 on Windows 11. Registered with the output of `register`, and called `tweezers_help` and `vm_list` |
+| Registration with VS Code | Verified | Chat (Copilot) of VS Code 1.151.1. As above |
+| Registration with Codex CLI | Verified | Codex CLI 0.179.0. As above |
+| Registration with GitHub Copilot CLI | Verified | GitHub Copilot CLI 1.0.123. As above |
+| Registration with Antigravity | Verified | Antigravity CLI (`agy`) 1.5.28. As above |
 | Registration with other agents | Unverified | None |
 | Operating VMs with the tools | Verified | See the [Tools Reference](tools.md#verified-scope) |
 

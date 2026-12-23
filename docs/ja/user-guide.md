@@ -47,6 +47,8 @@ Figure: tweezers の構成
 
 `tweezers` は、エージェントが使っている間だけ動きます。常駐するサービスはなく、ネットワークの待ち受けもしません。
 
+MCP サーバーを登録できないエージェントからは、シェルのコマンドで同じツールを使えます。手順は [MCP を登録できないエージェントからの利用](cli-without-mcp.md) を参照してください。
+
 ## 必要なもの
 
 Table: 必要なもの
@@ -121,13 +123,28 @@ CodeBlock: アカウントの登録
 
 次の例は、VM `my-test-vm` の画面の取得と、キー、マウスの入力を許可します。`C:\path\to` は、実行ファイルを置いたフォルダーに置き換えます。ほかの操作を許可するオプションは [許可の選び方](operations.md#許可の選び方) を参照してください。
 
+### 登録内容の作成
+
+`tweezers register` が、登録に使うコマンドか設定を表示します。空白を含む名前やパスにも、必要な引用符を付けます。設定は書き換えません。
+
+```shell
+C:\path\to\tweezers.exe register --agent claude --allow-vm my-test-vm --allow-input
+```
+
+CodeBlock: Claude Code 向けの登録コマンドの表示
+
+`--agent` には、`claude`、`codex`、`copilot`、`vscode`、`agy`、`json` を指定できます ([register](reference.md#register))。次からは、表示される内容と登録先です。
+
 ### Claude Code
 
 ```shell
-claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+claude mcp add tweezers "--" C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
 ```
 
 CodeBlock: Claude Code への登録
+
+> [!NOTE]
+> `"--"` の引用符は必要です。npm で入れた `claude` を PowerShell から実行すると、引用符のない `--` は PowerShell が取り除きます。
 
 読み取りだけのツールを承認なしで使わせる場合は、設定ファイルに次を書きます。
 
@@ -153,7 +170,7 @@ CodeBlock: `.claude/settings.json` の例
   "servers": {
     "tweezers": {
       "type": "stdio",
-      "command": "C:/path/to/tweezers.exe",
+      "command": "C:\\path\\to\\tweezers.exe",
       "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
     }
   }
@@ -162,9 +179,51 @@ CodeBlock: `.claude/settings.json` の例
 
 CodeBlock: `.vscode/mcp.json` の例
 
+### Codex CLI
+
+```toml
+[mcp_servers.tweezers]
+command = "C:\\path\\to\\tweezers.exe"
+args = ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
+```
+
+CodeBlock: `~/.codex/config.toml` の例
+
+### GitHub Copilot CLI
+
+```json
+{
+  "mcpServers": {
+    "tweezers": {
+      "type": "local",
+      "command": "C:\\path\\to\\tweezers.exe",
+      "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+CodeBlock: `~/.copilot/mcp-config.json` の例
+
+### Antigravity
+
+```json
+{
+  "mcpServers": {
+    "tweezers": {
+      "command": "C:\\path\\to\\tweezers.exe",
+      "args": ["--mcp", "--allow-vm", "my-test-vm", "--allow-input"]
+    }
+  }
+}
+```
+
+CodeBlock: `~/.gemini/config/mcp_config.json` の例
+
 ### そのほかのエージェント
 
-標準入出力の MCP サーバーを登録できるエージェントなら、同じように使えます。起動するコマンドに `tweezers.exe` のパスを、引数に `--mcp` と許可のオプションを指定してください。
+標準入出力の MCP サーバーを登録できるエージェントなら、同じように使えます。`tweezers register --agent json` が、起動するコマンドと引数を表示します。
 
 登録に必要な確認をエージェントに任せる場合は、スキル [`tweezers-connect`](https://github.com/Hondarer/hyperv-tweezers-mcp/blob/main/.agents/skills/tweezers-connect/SKILL.md) を使えます。
 
@@ -222,8 +281,11 @@ Table: 検証済みの範囲
 
 | 対象 | 状態 | 方法と環境 |
 | --- | --- | --- |
-| Claude Code への登録 | 検証済 | Windows 11 の Claude Code 2.1.355 に設定ファイルで登録し、`tweezers_help` を呼び出して確認 |
-| VS Code への登録 | 未検証 | なし |
+| Claude Code への登録 | 検証済 | Windows 11 の Claude Code 2.1.355。`register` の出力で登録し、`tweezers_help` と `vm_list` を呼び出して確認 |
+| VS Code への登録 | 検証済 | VS Code 1.151.1 のチャット (Copilot)。同上 |
+| Codex CLI への登録 | 検証済 | Codex CLI 0.179.0。同上 |
+| GitHub Copilot CLI への登録 | 検証済 | GitHub Copilot CLI 1.0.123。同上 |
+| Antigravity への登録 | 検証済 | Antigravity CLI (`agy`) 1.5.28。同上 |
 | そのほかのエージェントへの登録 | 未検証 | なし |
 | ツールによる VM の操作 | 検証済 | [ツール リファレンス](tools.md#検証済みの範囲) を参照 |
 

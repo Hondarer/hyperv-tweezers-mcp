@@ -52,14 +52,16 @@ Table: Targets of make
 ## Source layout
 
 ```text
-cmd/tweezers/          command line, start of the server, credential
+cmd/tweezers/          command line, start of the server, register, session, credential
 internal/audit/        audit log
+internal/cli/          use from a shell (tools and call)
 internal/cred/         Windows Credential Manager
 internal/doclinks/     checks of the documents (tests only)
 internal/guest/        PowerShell Direct (embeds exec.ps1)
 internal/job/          job object that ends the child processes together
 internal/keys/         reading key names
 internal/policy/       permission checks
+internal/session/      socket and files of the sessions
 internal/tools/        MCP tools and help
 internal/tools/help/   text of the help (English, one file per topic)
 internal/version/      version
@@ -78,7 +80,8 @@ The two executables send each other one JSON object per line over standard input
 
 - **Check permissions in Go**: a request goes to `tweezers-worker` only after the check in `internal/policy`. `tweezers-worker` checks no permissions.
 - **Record first, then operate**: what cannot be written to the audit log is not done.
-- **Keep secrets inside**: never write typed text, scripts or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either.
+- **Keep secrets inside**: never write typed text, scripts or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either. `internal/tools/secret.go` lists the arguments that may hold a password, and `call` does not take them from the command line.
+- **An elevated session writes no files**: programs that are not elevated can change the folder of the sessions. `call` writes the images, and the session deletes only images, with `os.Root`, which follows no links.
 - **List tools that are not permitted too**: the error of a call tells which option is needed.
 - **Do not delete what was there before**: only checkpoints with the mark of `tweezers` can be deleted.
 - **Write in English**: comments, tool descriptions, errors and the help are in English. `AGENTS.md` in the repository defines how to write documents.
@@ -117,8 +120,10 @@ Table: What the tests cover
 
 | Target | Content |
 | --- | --- |
-| `cmd/tweezers` | Output and exit codes of the command line; tool and option names in the documents |
+| `cmd/tweezers` | Output and exit codes of the command line; output of `register`; tool and option names in the documents |
 | `internal/tools` | Permissions, records and argument checks of the tools; the help |
+| `internal/session` | Starting and ending sessions, permissions of the folder, deleting images |
+| `internal/cli` | Permissions and audit log through a session, conversion of arguments, saving images, exit codes, no secrets in errors |
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
 | `internal/guest` | Exchanging data with PowerShell |
@@ -127,7 +132,7 @@ Table: What the tests cover
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.
 
-There are no automated tests that use Hyper-V. For a check on a real machine, operate only the VM chosen for testing, and do not change its existing checkpoints.
+There are no automated tests that use Hyper-V. For a check on a real machine, operate only the VM chosen for testing, and do not change its existing checkpoints. To return the VM to its earlier state, create a new checkpoint first, and apply and delete it at the end.
 
 ### Checks of the documents
 
@@ -179,8 +184,9 @@ Table: Direct dependencies
 | Dependency | Purpose |
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | Official Go SDK for MCP |
+| `github.com/google/jsonschema-go` | Checking the arguments of `call`. The Go SDK uses it too |
 | `golang.org/x/sys` | Calls of the Windows API |
-| `golang.org/x/term` | Entering passwords |
+| `golang.org/x/term` | Entering passwords, telling whether there is a terminal |
 | `System.Management` (NuGet) | WMI calls |
 
 `.github/dependabot.yml` checks the Go modules, GitHub Actions and NuGet packages every week and creates pull requests for updates. Review the difference and wait for the CI to succeed before merging.

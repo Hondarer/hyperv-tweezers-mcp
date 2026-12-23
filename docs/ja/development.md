@@ -52,14 +52,16 @@ Table: make のターゲット
 ## ソースの構成
 
 ```text
-cmd/tweezers/          コマンド ライン、サーバーの起動、credential
+cmd/tweezers/          コマンド ライン、サーバーの起動、register、session、credential
 internal/audit/        操作ログ
+internal/cli/          シェルからの利用 (tools と call)
 internal/cred/         Windows 資格情報マネージャー
 internal/doclinks/     文書の検査 (テストだけ)
 internal/guest/        PowerShell Direct (exec.ps1 を埋め込む)
 internal/job/          子プロセスをまとめて終了させるジョブ オブジェクト
 internal/keys/         キーの名前の解釈
 internal/policy/       許可の判定
+internal/session/      セッションの待ち受けとファイル
 internal/tools/        MCP のツールと help
 internal/tools/help/   help の本文 (英語。1 話題 1 ファイル)
 internal/version/      版
@@ -78,7 +80,8 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 
 - **許可は Go の側で確かめる**: `internal/policy` の判定を済ませてから、`tweezers-worker` に要求を送ります。`tweezers-worker` は許可を確かめません。
 - **記録してから操作する**: 操作ログに書けない場合は、操作を行いません。
-- **秘密を外に出さない**: 入力した文字列、スクリプト、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。
+- **秘密を外に出さない**: 入力した文字列、スクリプト、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。パスワードを含む場合がある引数は `internal/tools/secret.go` に定め、`call` はコマンド ラインから受け取りません。
+- **昇格したセッションにファイルを書かせない**: セッションのフォルダーは、昇格していないプログラムも書き換えられます。画像は `call` の側が書き、セッションは、リンクをたどらない `os.Root` で画像だけを削除します。
 - **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。
 - **既存のものを消さない**: 削除できるチェックポイントは、`tweezers` が作った印のあるものだけです。
 - **英語で書く**: コメント、ツールの説明、エラー、help は英語です。文書の書き方は、repo の `AGENTS.md` に定めています。
@@ -117,8 +120,10 @@ Table: テストの内容
 
 | 対象 | 内容 |
 | --- | --- |
-| `cmd/tweezers` | コマンド ラインの出力先と終了コード、文書のツール名とオプション名 |
+| `cmd/tweezers` | コマンド ラインの出力先と終了コード、`register` の出力、文書のツール名とオプション名 |
 | `internal/tools` | ツールの許可、記録、引数の確認、help |
+| `internal/session` | セッションの開始と終了、フォルダーのアクセス権、画像の削除 |
+| `internal/cli` | セッションを通した許可、操作ログ、引数の変換、画像の保存、終了コード、秘密がエラーに出ないこと |
 | `internal/doclinks` | 文書のリンク |
 | `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
 | `internal/guest` | PowerShell とのデータの受け渡し |
@@ -127,7 +132,7 @@ Table: テストの内容
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。
 
-Hyper-V を使うテストは自動化していません。実機で確かめる場合は、テスト用に決めた VM だけを操作し、既存のチェックポイントを変えないでください。
+Hyper-V を使うテストは自動化していません。実機で確かめる場合は、テスト用に決めた VM だけを操作し、既存のチェックポイントを変えないでください。最初に新しいチェックポイントを作り、最後にそれを適用してから削除すると、VM を元の状態に戻せます。
 
 ### 文書の検査
 
@@ -179,8 +184,9 @@ Table: 直接の依存
 | 依存 | 用途 |
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | MCP の公式 Go SDK |
+| `github.com/google/jsonschema-go` | `call` の引数の検査。Go SDK も使っている |
 | `golang.org/x/sys` | Windows API の呼び出し |
-| `golang.org/x/term` | パスワードの入力 |
+| `golang.org/x/term` | パスワードの入力、端末かどうかの判定 |
 | `System.Management` (NuGet) | WMI の呼び出し |
 
 `.github/dependabot.yml` が、Go のモジュール、GitHub Actions、NuGet のパッケージを毎週調べ、更新のプル リクエストを作ります。差分を確認し、CI の成功を確かめてからマージします。

@@ -21,6 +21,13 @@
 
 ```text
 tweezers --mcp --allow-vm NAME [options]
+tweezers register --agent AGENT [--name NAME] [options]
+tweezers session start [--session NAME] [options]
+tweezers session status [--session NAME]
+tweezers session list
+tweezers session stop [--session NAME]
+tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
+tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [KEY=VALUE ...]
 tweezers credential set [--user NAME] [--password-stdin] VM
 tweezers credential delete VM
 tweezers credential list
@@ -32,19 +39,23 @@ CodeBlock: コマンド ラインの書式
 
 `--mcp` を付けると、標準入出力で通信する MCP サーバーとして動きます。通常は、エージェントがこの形で起動します。
 
-### ヘルプと終了コード
-
-`tweezers help`、`tweezers -h`、`tweezers --help` は、書式、サブコマンド、終了コード、起動オプションを標準出力に表示します。サブコマンドのヘルプは、`tweezers help credential` か `tweezers credential --help` で表示します。
-
-使い方を誤った場合は、誤りの内容と短い書式を標準エラーに表示します。
+### 終了コード
 
 Table: 終了コード
 
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 成功、またはヘルプを表示した |
-| 1 | 操作に失敗した |
-| 2 | 使い方が誤っている (知らないオプションやサブコマンド、引数の不足、`--mcp` の付け忘れなど) |
+| 1 | 操作に失敗した。`call` では、ツールがエラーを返した |
+| 2 | 使い方が誤っている (知らないオプションやサブコマンド、引数の不足、`--mcp` の付け忘れなど)。`call` では、ツールを呼び出していない |
+| 4 | セッションがない、またはセッションとの接続が切れた (`session`、`tools`、`call`) |
+| 5 | Ctrl+C で中断した (`tools`、`call`) |
+
+### ヘルプ
+
+`tweezers help`、`tweezers -h`、`tweezers --help` は、書式、サブコマンド、終了コード、起動オプションを標準出力に表示します。サブコマンドのヘルプは、`tweezers help credential` か `tweezers credential --help` で表示します。
+
+使い方を誤った場合は、誤りの内容と短い書式を標準エラーに表示します。
 
 ### オプション
 
@@ -66,6 +77,92 @@ Table: 起動オプション
 - 設定は起動時に決まります。変えるには、エージェントの登録を直してサーバーを起動し直します。
 
 ## サブコマンド
+
+### register
+
+エージェントへの登録に使うコマンドか設定を、標準出力に表示します。設定は書き換えません。登録するのは、実行した `tweezers.exe` です。
+
+Table: register のオプション
+
+| オプション | 既定 | 説明 |
+| --- | --- | --- |
+| `--agent AGENT` | 必須 | 登録先のエージェント (下の表) |
+| `--name NAME` | `tweezers` | エージェントでのサーバー名。英数字、`_`、`-` を使い、英数字で始める |
+
+ほかに、[起動オプション](#オプション) をそのまま書けます。起動時と同じ検査を行います。`--mcp` は書かなくても出力に入ります。`--audit-log` と `--worker` の相対パスは、絶対パスに直します。
+
+Table: エージェントと出力
+
+| `--agent` の値 | 出力 |
+| --- | --- |
+| `claude` | PowerShell で実行する `claude mcp add` のコマンド |
+| `codex` | Codex CLI の `~/.codex/config.toml` に加える表 |
+| `copilot` | GitHub Copilot CLI の `mcp-config.json` の `mcpServers` |
+| `vscode` | VS Code の `.vscode/mcp.json` の `servers` |
+| `agy` | Antigravity の MCP の設定の `mcpServers` |
+| `json` | コマンドと引数だけの JSON |
+
+### session
+
+MCP を登録できないエージェントのために、ツールを使えるようにしておくセッションを扱います。使い方は [MCP を登録できないエージェントからの利用](cli-without-mcp.md) を参照してください。
+
+Table: session の操作
+
+| 操作 | 内容 |
+| --- | --- |
+| `session start` | セッションを開始する。[起動オプション](#オプション) で許可を決める。終了するまで端末で動き続ける。標準入力が端末でなければ断る |
+| `session status` | セッションの状態を 1 行の JSON で表示する |
+| `session list` | 動いているセッションの状態を、1 つにつき 1 行の JSON で表示する |
+| `session stop` | セッションを終了させ、ファイルの削除が終わるまで待つ |
+
+`session list` のほかは、`--session NAME` でセッションを選びます。省略すると環境変数 `TWEEZERS_SESSION`、それもなければ `default` です。名前には、32 文字までの英数字、`.`、`_`、`-` を使えます。
+
+```json
+{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":["input"]}
+```
+
+CodeBlock: session status の出力の例
+
+`--audit-log` を付けたセッションでは、ファイルのパスが `audit_log` に入ります。
+
+#### セッションのファイル
+
+`%LOCALAPPDATA%\tweezers\sessions` に置きます。環境変数 `TWEEZERS_SESSION_DIR` で変えられます。ソケットのパスが 107 バイトを超える場合は開始できないため、短いパスを指定してください。
+
+Table: セッションのファイル
+
+| ファイル | 内容 | 終了時 |
+| --- | --- | --- |
+| `NAME.sock` | 接続を受けるソケット | 削除する |
+| `NAME.images\` | `call` が保存した画面の画像 | 削除する |
+| `NAME.lock` | 二重の開始を防ぐための空のファイル | 残る |
+
+フォルダーは、本人だけが使えるように作ります。すでにあるフォルダーを、ほかのユーザーが使える場合やリンクの場合は、エラーになります。
+
+### tools
+
+セッションのツールの一覧を、説明の最初の文と合わせて表示します。`TOOL` を書くと、そのツールだけを表示します。
+
+Table: tools のオプション
+
+| オプション | 説明 |
+| --- | --- |
+| `--session NAME` | 使うセッション |
+| `--schema` | 説明の全文と、入力の定義を JSON で表示する |
+| `--instructions` | [エージェントへの案内](#エージェントへの案内) を表示する |
+
+### call
+
+セッションのツールを 1 回呼び出し、結果を表示します。引数の書き方と結果の形は [引数の渡し方](cli-without-mcp.md#引数の渡し方) を参照してください。
+
+Table: call のオプション
+
+| オプション | 説明 |
+| --- | --- |
+| `--session NAME` | 使うセッション |
+| `--json FILE` | 引数を JSON オブジェクトのファイルから読む。`-` は標準入力 |
+| `--image FILE` | 画面の画像を、セッションのフォルダーではなくこのファイルに保存する |
+| `--field KEY` | JSON の結果のうち、この値だけを表示する |
 
 ### credential
 
@@ -101,7 +198,7 @@ Table: MCP サーバーの仕様
 | 通信方式 | 標準入出力。標準出力には MCP のメッセージだけを書き、診断は標準エラーに書く |
 | サーバー名 | `tweezers` |
 | ツール | 12 個。許可の有無にかかわらず、すべて一覧に載る |
-| リソース | `tweezers://help/<topic>` の 6 個 (`text/markdown`) |
+| リソース | `tweezers://help/<topic>` の 7 個 (`text/markdown`) |
 | 終了 | 標準入力が閉じると終了する。`tweezers` が起動したプロセスも終了する |
 
 ### エージェントへの案内
@@ -173,6 +270,9 @@ Table: 検証済みの範囲
 | --- | --- | --- |
 | ヘルプ、使い方の誤り、終了コード | 検証済 | 自動テストと、Windows 11 で実行して確認 |
 | 初期化、ツールとリソースの一覧、許可されていない操作の拒否、操作ログ | 検証済 | 自動テストと、Windows 11 で標準入出力から呼び出して確認 |
+| `register` の出力の形式と、PowerShell での引数の受け渡し | 検証済 | 自動テスト (Windows PowerShell 5.1 と PowerShell 7) |
+| エージェントへの登録 | 検証済 | [利用ガイド](user-guide.md#検証済みの範囲) を参照 |
+| `session`、`tools`、`call` | 検証済 | [MCP を登録できないエージェントからの利用](cli-without-mcp.md#検証済みの範囲) を参照 |
 | ツールによる VM の操作 | 検証済 | [ツール リファレンス](tools.md#検証済みの範囲) を参照 |
 
 ## 制限
@@ -180,4 +280,5 @@ Table: 検証済みの範囲
 - Windows x64 のホスト専用です。
 - 実行するユーザーは、Hyper-V Administrators か Administrators に入っている必要があります。
 - `tweezers.exe` と `tweezers-worker.exe` は、同じリリースのものを使います。通信の形式が異なる場合は、エラーになります。
+- `register` の `claude` は、`"` を含む VM の名前を出力できません。PowerShell が正しく渡せないためです。VM の ID を指定してください。
 - 操作ログを日付や大きさで切り替える機能はありません。

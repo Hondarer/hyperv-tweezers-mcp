@@ -2,7 +2,9 @@
 //
 //	tweezers --mcp --allow-vm NAME [--allow-input] [--allow-power] [--allow-checkpoint] [--allow-exec]
 //
-// The exit code is 0 for success and help, 1 for a failure and 2 for wrong usage.
+// "tweezers session start" serves the same tools to "tweezers call", for agents that can only use a shell.
+//
+// The exit code is 0 for success and help, 1 for a failure and 2 for wrong usage. Package cli defines more.
 //
 // Standard output carries MCP JSON-RPC only; diagnostics go to standard error.
 package main
@@ -17,10 +19,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/audit"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/cli"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/guest"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
@@ -30,6 +34,10 @@ import (
 )
 
 const synopsis = `usage: tweezers --mcp --allow-vm NAME [options]
+       tweezers register --agent AGENT [--name NAME] [options]
+       tweezers session start|status|list|stop
+       tweezers tools [TOOL ...]
+       tweezers call TOOL [KEY=VALUE ...]
        tweezers credential set|delete|list
        tweezers version
        tweezers help [COMMAND]
@@ -40,6 +48,10 @@ tweezers is an MCP server on standard input and output that operates Hyper-V vir
 from the host. The user must be in Hyper-V Administrators or Administrators.
 
 commands:
+  register    print the command or the settings that register tweezers with an agent
+  session     keep the tools running for agents that use them from a shell
+  tools       list the tools of a session
+  call        call a tool of a session
   credential  store, delete or list the guest accounts for vm_exec
   version     print the version
 
@@ -49,6 +61,8 @@ exit codes:
   0  success, or help was printed
   1  the operation failed
   2  wrong usage
+  4  no session, or the connection to it was lost (session, tools, call)
+  5  interrupted (tools, call)
 
 options:
 `
@@ -79,19 +93,7 @@ func parse(args []string) (options, *flag.FlagSet, error) {
 	fs := flag.NewFlagSet("tweezers", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // run prints errors and the help
 	fs.BoolVar(&o.mcp, "mcp", false, "serve MCP over standard input and output")
-	fs.Func("allow-vm", "allow the VM with this `name or ID` (repeatable; without it no VM can be used)", func(s string) error {
-		if s == "" {
-			return errors.New("the name is empty")
-		}
-		o.policy.AllowVMs = append(o.policy.AllowVMs, s)
-		return nil
-	})
-	fs.BoolVar(&o.policy.AllowInput, "allow-input", false, "allow keyboard and mouse input; without this and the options below the VMs can only be viewed")
-	fs.BoolVar(&o.policy.AllowPower, "allow-power", false, "allow starting and stopping the VMs")
-	fs.BoolVar(&o.policy.AllowCheckpoint, "allow-checkpoint", false, "allow listing, creating and applying checkpoints, and deleting those that tweezers created")
-	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running PowerShell in the VMs with the accounts of \"tweezers credential\"")
-	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text and scripts are not recorded)")
-	fs.StringVar(&o.worker, "worker", "", "`path` of tweezers-worker.exe (default: next to tweezers.exe)")
+	o.addTo(fs)
 	err := fs.Parse(args)
 	switch {
 	case err != nil:
@@ -105,6 +107,23 @@ func parse(args []string) (options, *flag.FlagSet, error) {
 		err = errors.New("--mcp is required to serve MCP")
 	}
 	return o, fs, err
+}
+
+// addTo adds the options that set what the tools may do. The server, register and session start take them.
+func (o *options) addTo(fs *flag.FlagSet) {
+	fs.Func("allow-vm", "allow the VM with this `name or ID` (repeatable; without it no VM can be used)", func(s string) error {
+		if s == "" {
+			return errors.New("the name is empty")
+		}
+		o.policy.AllowVMs = append(o.policy.AllowVMs, s)
+		return nil
+	})
+	fs.BoolVar(&o.policy.AllowInput, "allow-input", false, "allow keyboard and mouse input; without this and the options below the VMs can only be viewed")
+	fs.BoolVar(&o.policy.AllowPower, "allow-power", false, "allow starting and stopping the VMs")
+	fs.BoolVar(&o.policy.AllowCheckpoint, "allow-checkpoint", false, "allow listing, creating and applying checkpoints, and deleting those that tweezers created")
+	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running PowerShell in the VMs with the accounts of \"tweezers credential\"")
+	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text and scripts are not recorded)")
+	fs.StringVar(&o.worker, "worker", "", "`path` of tweezers-worker.exe (default: next to tweezers.exe)")
 }
 
 func isHelp(arg string) bool {
@@ -126,12 +145,20 @@ func failUsage(stderr io.Writer, command, synopsis, message string) int {
 func run(args []string, stdout, stderr io.Writer) int {
 	// "help COMMAND" is the same as "COMMAND --help".
 	if len(args) > 1 && isHelp(args[0]) {
-		args = []string{args[1], "--help"}
+		args = append(slices.Clone(args[1:]), "--help")
 	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "credential":
 			return credentialMain(args[1:], stdout, stderr)
+		case "register":
+			return registerMain(args[1:], stdout, stderr)
+		case "session":
+			return sessionMain(args[1:], stdout, stderr)
+		case "tools":
+			return cli.Tools(args[1:], cli.IO{In: os.Stdin, Out: stdout, Err: stderr})
+		case "call":
+			return cli.Call(args[1:], cli.IO{In: os.Stdin, Out: stdout, Err: stderr})
 		case "version", "--version":
 			return versionMain(args[1:], stdout, stderr)
 		case "help":
@@ -166,29 +193,39 @@ func versionMain(args []string, stdout, stderr io.Writer) int {
 }
 
 func serve(o options) error {
-	path, err := workerPath(o.worker)
+	server, closeTools, err := newServer(o)
 	if err != nil {
 		return err
 	}
-	var logger *audit.Logger
-	if o.auditLog != "" {
-		if logger, err = audit.Open(o.auditLog); err != nil {
-			return fmt.Errorf("open the audit log: %w", err)
-		}
-		defer logger.Close()
-	}
-	client := worker.NewClient(path)
-	defer client.Close()
-	manage := worker.NewClient(path) // started with the first power or checkpoint operation
-	defer manage.Close()
-
+	defer closeTools()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Exec: execInGuest, Policy: o.policy, Audit: logger})
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 		return err
 	}
 	return nil
+}
+
+// newServer returns the MCP server with the tools, and a function that ends what the tools started.
+func newServer(o options) (*mcp.Server, func(), error) {
+	path, err := workerPath(o.worker)
+	if err != nil {
+		return nil, nil, err
+	}
+	var logger *audit.Logger
+	if o.auditLog != "" {
+		if logger, err = audit.Open(o.auditLog); err != nil {
+			return nil, nil, fmt.Errorf("open the audit log: %w", err)
+		}
+	}
+	client := worker.NewClient(path)
+	manage := worker.NewClient(path) // started with the first power or checkpoint operation
+	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Exec: execInGuest, Policy: o.policy, Audit: logger})
+	return server, func() {
+		manage.Close()
+		client.Close()
+		logger.Close()
+	}, nil
 }
 
 // workerPath returns the absolute path of the worker, which is next to this executable by default.

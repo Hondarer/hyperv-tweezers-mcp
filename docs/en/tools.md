@@ -40,6 +40,8 @@ Table: Form of the results
 | Text that states the result | `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
 | Markdown text | `tweezers_help` |
 
+When a tool is called from a shell with [tweezers call](reference.md#call), the image is saved as a PNG file and its path is printed ([Results](cli-without-mcp.md#results)).
+
 ### Errors
 
 If an operation is not possible, `isError` of the result is `true` and the text in `content` gives the reason. The same applies to unknown arguments and arguments of the wrong type.
@@ -350,5 +352,7 @@ Table: Verified scope
 - `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
 - While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
+- Calling `vm_exec` for the same VM several times at once can fail with errors such as an invalid credential, and the calls right after that may fail too. Make one call at a time.
+- If a script of `vm_exec` runs `exit`, neither the output so far nor the exit code is returned, and `failed` is `false`. Return the result as output.
 - Dragging with the mouse is not possible.
 - Copying files to and from the guest is not provided.

@@ -22,12 +22,12 @@ import (
 var helpFS embed.FS
 
 // helpTopics lists the topics in display order. Each one is a file in help/ and an MCP resource.
-var helpTopics = []string{"overview", "input", "power", "exec", "policy", "limits"}
+var helpTopics = []string{"overview", "input", "power", "exec", "policy", "limits", "shell"}
 
 const helpResourcePrefix = "tweezers://help/"
 
 type helpIn struct {
-	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, policy or limits"`
+	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, policy, limits or shell"`
 }
 
 func (d Deps) addHelp(s *mcp.Server) {

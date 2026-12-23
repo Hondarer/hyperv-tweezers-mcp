@@ -10,6 +10,7 @@ For the setup, see the [User Guide](user-guide.md); for the list of options, see
 
 - [Security model](#security-model)
 - [Choosing permissions](#choosing-permissions)
+- [When used from a shell](#when-used-from-a-shell)
 - [Guest accounts](#guest-accounts)
 - [Approval in the agent](#approval-in-the-agent)
 - [Managing the audit log](#managing-the-audit-log)
@@ -57,6 +58,15 @@ Table: Purposes and permissions
 
 - An ID is safer than a name for a VM. Allowing a name also allows another VM that is given the same name. `Get-VM | Select-Object Name, Id` shows the IDs.
 - To give VMs different permissions, register `tweezers` under different names, such as `tweezers-lab` and `tweezers-build`, each with its own options.
+
+## When used from a shell
+
+For an agent that cannot register an MCP server, the user [starts a session](cli-without-mcp.md). Choose the permissions in the same way as for an MCP registration.
+
+- Keep a session running only while it is needed. While it runs, every program that runs as the same user can operate the VMs within its permissions.
+- If it is started in an elevated terminal, programs that are not elevated can operate the VMs within its permissions too. Joining Hyper-V Administrators and starting it without elevation is recommended.
+- Images of the screen are deleted when the session ends. Images saved with `--image` stay; delete them when they are no longer needed.
+- Limit the commands that the shell of the agent may run to `tweezers tools` and `tweezers call`.
 
 ## Guest accounts
 
@@ -140,7 +150,7 @@ Table: Verified scope
 
 ## Limitations
 
-- Permissions belong to a server, not to a VM.
+- Permissions belong to a server or a session, not to a VM.
 - Nothing enforces a decision on a UAC prompt based on its content.
 - `tweezers` itself does not ask the user for confirmation. Use the approval in the agent.
 - Nothing protects the audit log against changes. Programs that run as the same user on the host can change the file.

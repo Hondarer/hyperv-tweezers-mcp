@@ -16,10 +16,11 @@ tweezers credential set VM
 
 ## How a script runs
 
+- Make one call at a time for a VM. Calls at the same time can fail, for example with an error about the credential, and so can the calls right after them. Wait and try again.
 - Each call uses a new session. Variables, the current directory and environment variables do not remain for the next call.
 - It runs with the stored account. If that is an administrator, the script is elevated, without a UAC prompt.
 - It cannot show windows on the desktop of the signed-in user, and nothing can be entered while it runs. Pass options that avoid questions.
-- Return the result as output, for example with `Write-Output`. What `Write-Host` shows is not returned. Objects are easier to read after `ConvertTo-Json` or `Format-List`.
+- Return the result as output, for example with `Write-Output`. What `Write-Host` shows is not returned. Do not use `exit`: the output and the exit code are lost, and `failed` is `false`. Objects are easier to read after `ConvertTo-Json` or `Format-List`.
 
 ## Result
 

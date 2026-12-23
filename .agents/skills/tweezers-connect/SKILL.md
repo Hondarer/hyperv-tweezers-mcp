@@ -84,15 +84,17 @@ Recommend an account that is valid only in this VM. `tweezers credential list` s
 
 ### Prepare the registration
 
-For Claude Code, show this command with the agreed options, and run it if the user agrees:
+Print the registration with the agreed options. It checks the options, adds the quotes, and changes nothing:
 
 ```powershell
-claude mcp add tweezers -- C:\path\to\tweezers.exe --mcp --allow-vm my-test-vm --allow-input
+& 'C:\path\to\tweezers.exe' register --agent claude --allow-vm my-test-vm --allow-input
 ```
 
-For other agents, set the path of `tweezers.exe` as the command and the rest as the arguments of an MCP server on standard input and output. See the [User Guide](../../../docs/en/user-guide.md#registering-with-an-agent) for VS Code.
+`--agent` takes `claude` (a command for PowerShell), `codex`, `copilot`, `vscode`, `agy` (settings to add to a file) and `json` (the command and its arguments, for any other agent). The [User Guide](../../../docs/en/user-guide.md#registering-with-an-agent) tells where the settings belong.
 
-Put names and paths with spaces in quotes. If tweezers is registered already, show the present registration and what changes.
+Show the output, and run the command or change the file if the user agrees. Keep the other servers in the file. If tweezers is registered already, show the present registration and what changes.
+
+If the agent cannot register MCP servers but can run shell commands, use the skill `tweezers-cli` instead.
 
 ### Check the connection
 

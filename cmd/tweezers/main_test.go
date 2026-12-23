@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/session"
 )
 
 // The cases do not reach Hyper-V or the stored accounts.
 func TestCommandLine(t *testing.T) {
+	stdinIsTerminal = func() bool { return false }
 	const general, credential, version = "usage: tweezers --mcp", "usage: tweezers credential set", "usage: tweezers version"
 	for _, c := range []struct {
 		args string
@@ -27,6 +31,20 @@ func TestCommandLine(t *testing.T) {
 		{"credential delete -h", 0, credential},
 		{"credential list --help", 0, credential},
 		{"version help", 0, version},
+		{"help register", 0, "usage: tweezers register"},
+		{"help call", 0, "usage: tweezers call"},
+		{"call --help", 0, "usage: tweezers call"},
+		{"call help", 0, "usage: tweezers call"},
+		{"call vm_list --help", 0, "usage: tweezers call"},
+		{"help tools", 0, "usage: tweezers tools"},
+		{"tools -h", 0, "usage: tweezers tools"},
+		{"help session", 0, "usage: tweezers session start"},
+		{"help session stop", 0, "usage: tweezers session start"},
+		{"session --help", 0, "usage: tweezers session start"},
+		{"session start --help", 0, "usage: tweezers session start"},
+		{"session list help", 0, "usage: tweezers session start"},
+		{"register --help", 0, "usage: tweezers register"},
+		{"register --agent claude --help", 0, "usage: tweezers register"},
 		{"version --help", 0, version},
 		{"version", 0, "dev"},
 		{"--version", 0, "dev"},
@@ -37,6 +55,16 @@ func TestCommandLine(t *testing.T) {
 		{"--allow-vm lab", 2, "tweezers: --mcp is required"},
 		{"--mcp lab", 2, `tweezers: unexpected argument "lab"`},
 		{"--mcp --allow-vm", 2, "tweezers: flag needs an argument: -allow-vm"},
+		{"call", 2, "tweezers call: the name of the tool"},
+		{"call vm_list --bogus", 2, "tweezers call: an option is unknown"},
+		{"tools --bogus", 2, "tweezers tools: an option is unknown"},
+		{"session", 2, "tweezers session: a command is required"},
+		{"session bogus", 2, "tweezers session: unknown command"},
+		{"session list --session a", 2, "tweezers session: flag provided but not defined"},
+		{"session status --allow-vm a", 2, "tweezers session: flag provided but not defined"},
+		{"session stop a", 2, "tweezers session: unexpected argument"},
+		{"session start --mcp", 2, "tweezers session: flag provided but not defined"},
+		{"session start --allow-vm a", 2, "tweezers session: a session is started by the user in a terminal"},
 		{"version 1", 2, `tweezers version: unexpected argument "1"`},
 		{"credential", 2, "tweezers credential: a command is required"},
 		{"credential bogus", 2, "tweezers credential: unknown command"},
@@ -71,6 +99,28 @@ func TestUsageErrorsHideArguments(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 || strings.Contains(stdout.String()+stderr.String(), secret) {
 			t.Errorf("tweezers %q: exit code %d, %s%s", args, code, &stdout, &stderr)
+		}
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	for _, c := range []struct {
+		state session.State
+		want  []string
+	}{
+		{session.State{Name: "a"}, []string{`Session "a" is running`, "no VM can be used without --allow-vm", "view the screen\n", "audit log:  none"}},
+		{session.State{AllowedVMs: []string{"x", "y"}, Permitted: []policy.Permission{policy.Input, policy.Exec}, AuditLog: `C:\a.jsonl`, Elevated: true},
+			[]string{"x, y\n", "view the screen, input, exec\n", `C:\a.jsonl`, "without elevation"}},
+	} {
+		var b bytes.Buffer
+		describe(&b, c.state)
+		for _, want := range c.want {
+			if !strings.Contains(b.String(), want) {
+				t.Errorf("%q is missing:\n%s", want, &b)
+			}
+		}
+		if !c.state.Elevated && strings.Contains(b.String(), "elevated") {
+			t.Errorf("not elevated:\n%s", &b)
 		}
 	}
 }

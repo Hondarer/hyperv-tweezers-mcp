@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/cli"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/tools"
 )
 
@@ -50,11 +51,23 @@ func toolNames(t *testing.T) []string {
 	return names
 }
 
-func optionNames() []string {
+func flagNames(fs *flag.FlagSet) []string {
 	var names []string
-	_, fs, _ := parse(nil)
 	fs.VisitAll(func(f *flag.Flag) { names = append(names, "--"+f.Name) })
 	return names
+}
+
+func optionNames() []string {
+	_, fs, _ := parse(nil)
+	return flagNames(fs)
+}
+
+// commandOptions returns the options of the commands. Most are those of the server.
+func commandOptions() []string {
+	_, _, _, register, _ := parseRegister(nil)
+	_, _, start := startFlags()
+	// The options of "credential set" are parsed where they are used.
+	return slices.Concat(flagNames(register), flagNames(start), cli.OptionNames(), []string{"--user", "--password-stdin"})
 }
 
 // firstCells returns the first name in backticks of each row of the tables between heading and the next
@@ -98,7 +111,13 @@ func TestReference(t *testing.T) {
 			}
 		}
 		file = "docs/" + l.dir + "/reference.md"
-		compare(t, file, firstCells(t, file, readDoc(t, file), l.options), optionNames())
+		text = readDoc(t, file)
+		compare(t, file, firstCells(t, file, text, l.options), optionNames())
+		for _, name := range commandOptions() {
+			if !strings.Contains(text, "| `"+name) {
+				t.Errorf("%s does not describe %s in a table", file, name)
+			}
+		}
 	}
 }
 
@@ -114,8 +133,7 @@ func TestDocumentsUseExistingNames(t *testing.T) {
 			files = append(files, rel)
 		}
 	}
-	// The options of "credential set" are parsed apart from those of the server.
-	names := append(append(toolNames(t), optionNames()...), "--help", "--version", "--user", "--password-stdin")
+	names := slices.Concat(toolNames(t), optionNames(), commandOptions(), []string{"--help", "--version"})
 	mention := regexp.MustCompile("`(?:tweezers )?((?:vm|tweezers)_[a-z_]+|--[a-z][a-z-]*)[^`]*`")
 	for _, file := range files {
 		for i, line := range strings.Split(readDoc(t, file), "\n") {

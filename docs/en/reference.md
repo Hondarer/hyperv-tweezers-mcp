@@ -21,6 +21,13 @@ For the inputs and outputs of each tool, see the [Tools Reference](tools.md).
 
 ```text
 tweezers --mcp --allow-vm NAME [options]
+tweezers register --agent AGENT [--name NAME] [options]
+tweezers session start [--session NAME] [options]
+tweezers session status [--session NAME]
+tweezers session list
+tweezers session stop [--session NAME]
+tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
+tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [KEY=VALUE ...]
 tweezers credential set [--user NAME] [--password-stdin] VM
 tweezers credential delete VM
 tweezers credential list
@@ -32,19 +39,23 @@ CodeBlock: Forms of the command line
 
 With `--mcp`, it runs as an MCP server on standard input and output. Normally the agent starts it in this form.
 
-### Help and exit codes
-
-`tweezers help`, `tweezers -h` and `tweezers --help` print the usage, the subcommands, the exit codes and the startup options to standard output. For the help of a subcommand, use `tweezers help credential` or `tweezers credential --help`.
-
-After wrong usage, the error and a short usage are printed to standard error.
+### Exit codes
 
 Table: Exit codes
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success, or help was printed |
-| 1 | The operation failed |
-| 2 | Wrong usage (unknown option or subcommand, missing argument, missing `--mcp` and so on) |
+| 1 | The operation failed. For `call`, the tool returned an error |
+| 2 | Wrong usage (unknown option or subcommand, missing argument, missing `--mcp` and so on). For `call`, no tool was called |
+| 4 | There is no session, or the connection to it was lost (`session`, `tools`, `call`) |
+| 5 | Interrupted with Ctrl+C (`tools`, `call`) |
+
+### Help
+
+`tweezers help`, `tweezers -h` and `tweezers --help` print the usage, the subcommands, the exit codes and the startup options to standard output. For the help of a subcommand, use `tweezers help credential` or `tweezers credential --help`.
+
+After wrong usage, the error and a short usage are printed to standard error.
 
 ### Options
 
@@ -66,6 +77,92 @@ Table: Startup options
 - The settings are fixed at startup. To change them, change the registration in the agent and start the server again.
 
 ## Subcommands
+
+### register
+
+Prints the command or the settings for the registration with an agent to standard output. It changes no settings. The `tweezers.exe` that runs is the one that is registered.
+
+Table: Options of register
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--agent AGENT` | Required | The agent to register with (table below) |
+| `--name NAME` | `tweezers` | Name of the server in the agent: letters, digits, `_` and `-`, starting with a letter or digit |
+
+The [startup options](#options) can be added as they are. They are checked in the same way as at startup. The output contains `--mcp` even if it is not given. Relative paths of `--audit-log` and `--worker` become absolute.
+
+Table: Agents and output
+
+| Value of `--agent` | Output |
+| --- | --- |
+| `claude` | A `claude mcp add` command to run in PowerShell |
+| `codex` | A table for `~/.codex/config.toml` of Codex CLI |
+| `copilot` | `mcpServers` of `mcp-config.json` of GitHub Copilot CLI |
+| `vscode` | `servers` of `.vscode/mcp.json` of VS Code |
+| `agy` | `mcpServers` of the MCP settings of Antigravity |
+| `json` | JSON with only the command and its arguments |
+
+### session
+
+Handles the sessions that keep the tools available for agents that cannot register MCP servers. For how to use them, see [Using tweezers from Agents That Cannot Register MCP Servers](cli-without-mcp.md).
+
+Table: Operations of session
+
+| Operation | What it does |
+| --- | --- |
+| `session start` | Start a session. The [startup options](#options) set the permissions. It runs in the terminal until it ends, and is refused if standard input is not a terminal |
+| `session status` | Print the state of a session as one line of JSON |
+| `session list` | Print the states of the running sessions, one line of JSON each |
+| `session stop` | End a session and wait until its files are deleted |
+
+Except for `session list`, `--session NAME` selects the session. Without it, the environment variable `TWEEZERS_SESSION` does, and without that the name is `default`. A name has up to 32 letters, digits, `.`, `_` and `-`.
+
+```json
+{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":["input"]}
+```
+
+CodeBlock: Example of the output of session status
+
+For a session with `--audit-log`, `audit_log` holds the path of the file.
+
+#### Session files
+
+They are in `%LOCALAPPDATA%\tweezers\sessions`. The environment variable `TWEEZERS_SESSION_DIR` changes the folder. A session cannot start if the path of its socket has more than 107 bytes; choose a shorter path then.
+
+Table: Session files
+
+| File | Content | At the end |
+| --- | --- | --- |
+| `NAME.sock` | Socket that accepts connections | Deleted |
+| `NAME.images\` | Images of the screen that `call` saved | Deleted |
+| `NAME.lock` | Empty file that prevents a second start | Stays |
+
+The folder is created so that only you can use it. If a folder exists that other users can use, or if it is a link, an error is returned.
+
+### tools
+
+Prints the tools of a session with the first sentence of their descriptions. With `TOOL`, only these tools are printed.
+
+Table: Options of tools
+
+| Option | Description |
+| --- | --- |
+| `--session NAME` | The session to use |
+| `--schema` | Print the full descriptions and the input schemas as JSON |
+| `--instructions` | Print the [guidance for the agent](#guidance-for-the-agent) |
+
+### call
+
+Calls a tool of a session once and prints the result. For the forms of the arguments and results, see [Passing arguments](cli-without-mcp.md#passing-arguments).
+
+Table: Options of call
+
+| Option | Description |
+| --- | --- |
+| `--session NAME` | The session to use |
+| `--json FILE` | Read the arguments from a file with a JSON object. `-` is standard input |
+| `--image FILE` | Save the image of the screen to this file instead of the folder of the session |
+| `--field KEY` | Print only this value of a JSON result |
 
 ### credential
 
@@ -101,7 +198,7 @@ Table: Specification of the MCP server
 | Transport | Standard input and output. Standard output carries MCP messages only; diagnostics go to standard error |
 | Server name | `tweezers` |
 | Tools | 12. All of them are listed, permitted or not |
-| Resources | 6, `tweezers://help/<topic>` (`text/markdown`) |
+| Resources | 7, `tweezers://help/<topic>` (`text/markdown`) |
 | End | Ends when standard input is closed. The processes that `tweezers` started end too |
 
 ### Guidance for the agent
@@ -173,6 +270,9 @@ Table: Verified scope
 | --- | --- | --- |
 | Help, wrong usage and exit codes | Verified | Automated tests, and runs on Windows 11 |
 | Initialization, lists of tools and resources, refusal of what is not permitted, audit log | Verified | Automated tests, and calls over standard input and output on Windows 11 |
+| Formats of the output of `register`, and how PowerShell passes the arguments | Verified | Automated tests (Windows PowerShell 5.1 and PowerShell 7) |
+| Registration with agents | Verified | See the [User Guide](user-guide.md#verified-scope) |
+| `session`, `tools` and `call` | Verified | See [Using tweezers from Agents That Cannot Register MCP Servers](cli-without-mcp.md#verified-scope) |
 | Operating VMs with the tools | Verified | See the [Tools Reference](tools.md#verified-scope) |
 
 ## Limitations
@@ -180,4 +280,5 @@ Table: Verified scope
 - Windows x64 hosts only.
 - The user must be in Hyper-V Administrators or Administrators.
 - Use `tweezers.exe` and `tweezers-worker.exe` from the same release. If their protocols differ, an error is returned.
+- `register` cannot print a VM name with `"` for `claude`, because PowerShell does not pass it correctly. Use the ID of the VM.
 - The audit log is not split by date or size.
