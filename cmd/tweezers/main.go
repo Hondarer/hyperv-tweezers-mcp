@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -247,7 +248,7 @@ func workerPath(path string) (string, error) {
 	return path, nil
 }
 
-func execInGuest(ctx context.Context, vm worker.VM, script string) (*guest.Result, error) {
+func execInGuest(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error) {
 	c, err := cred.Get(vm.ID)
 	if errors.Is(err, cred.ErrNotFound) {
 		return nil, errors.New("no account is stored for this VM; the user can store one with: tweezers credential set VM")
@@ -255,5 +256,5 @@ func execInGuest(ctx context.Context, vm worker.VM, script string) (*guest.Resul
 	if err != nil {
 		return nil, fmt.Errorf("read the stored account: %w", err)
 	}
-	return guest.Run(ctx, c, script)
+	return guest.Run(ctx, c, script, timeout)
 }

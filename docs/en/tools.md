@@ -305,13 +305,14 @@ Table: Result of vm_exec
 | --- | --- |
 | `stdout` | Output of the script |
 | `stderr` | Error records, and standard error of programs; left out if there is none |
-| `failed` | Whether the script ended with a terminating error |
-| `exit_code` | Exit code of the last program that the script ran; left out if it ran none |
+| `failed` | Whether the script stopped early, for example with a terminating error. `false` if it ended with `exit` |
+| `exit_code` | The exit code of `exit` if the script ended with it, or else that of the last program that the script ran. Left out if there is neither |
 | `truncated` | `true` if the output was cut |
 
 - `stdout` and `stderr` hold up to 50000 characters each.
 - Even if `failed` is `false`, a program may have failed. Check `exit_code` and `stderr` too.
 - Each call uses a new session, so variables and the current directory do not remain for the next call.
+- Calls for the same VM run one at a time, in turn. The time that a call waits is not part of `timeout_seconds`.
 - What `Write-Host` shows is not returned.
 - When the time limit is reached, the session is closed and an error is returned. The output so far is lost. Programs that the script started may still run.
 
@@ -335,7 +336,8 @@ Table: Verified scope
 | Sign-in screen | Verified | Same as above, with the same WMI methods called from PowerShell |
 | Double-click, `ctrl+alt+delete` | Verified | Same as above |
 | Resolutions of 1366x768 and 1920x1080 | Verified | Same as above |
-| `vm_exec` with a local administrator, including Japanese output, exit codes, errors and the time limit | Verified | Same as above |
+| `vm_exec` with a local administrator, including Japanese output, exit codes of `exit` and of programs, errors and the time limit | Verified | Same as above |
+| Calls of `vm_exec` for the same VM at the same time | Verified | Same as above. Called at the same time from a session that is not elevated and from an elevated one |
 | Power, and creating, applying and deleting standard checkpoints | Verified | Same as above |
 | Creating and applying production checkpoints of a running VM | Verified | Same as above |
 | English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
@@ -352,7 +354,7 @@ Table: Verified scope
 - `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
 - While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
-- Calling `vm_exec` for the same VM several times at once can fail with errors such as an invalid credential, and the calls right after that may fail too. Make one call at a time.
-- If a script of `vm_exec` runs `exit`, neither the output so far nor the exit code is returned, and `failed` is `false`. Return the result as output.
+- `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
+- If a script of `vm_exec` runs `exit` in `Invoke-Expression`, the exit code is not known. `failed` is `true` then.
 - Dragging with the mouse is not possible.
 - Copying files to and from the guest is not provided.

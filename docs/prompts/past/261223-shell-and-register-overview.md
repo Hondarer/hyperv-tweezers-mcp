@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-23 20:35:49 JST
+最終更新日時: 2026-12-23 20:48:29 JST
 最終更新エージェント: claude code / セッション ID: 1a6568a8-be37-4006-878f-9d102d8336ac
 稼働 OS: Windows
 上流文書: `261223-repo-symmetry-backlog.md`
@@ -59,7 +59,7 @@
 
 対象成果物: tweezers のコマンド ライン、文書、スキル (範囲は [Q-001](261223-shell-and-register-discussion.md#q-001-対象とする残課題) で確定)
 
-今回の対象範囲: 前の案件の残課題 [BL-001](../past/261223-repo-symmetry-backlog.md#bl-001-シェルからツールを使う機能)、[BL-002](../past/261223-repo-symmetry-backlog.md#bl-002-登録コマンドを出力する-register)、[BL-004](../past/261223-repo-symmetry-backlog.md#bl-004-vs-code-での登録の確認) の対策。先行する 2 つの repo のアドバイザリは対象外 ([LADR-001](261223-shell-and-register-lightadr.md#ladr-001-先行-repo-のアドバイザリの扱い))
+今回の対象範囲: 前の案件の残課題 [BL-001](261223-repo-symmetry-backlog.md#bl-001-シェルからツールを使う機能)、[BL-002](261223-repo-symmetry-backlog.md#bl-002-登録コマンドを出力する-register)、[BL-004](261223-repo-symmetry-backlog.md#bl-004-vs-code-での登録の確認) の対策。先行する 2 つの repo のアドバイザリは対象外 ([LADR-001](261223-shell-and-register-lightadr.md#ladr-001-先行-repo-のアドバイザリの扱い))
 
 書き込み可能な検討文書: この文書、検討用 Markdown (`discussion.md`)、簡易 ADR (`lightadr.md`)、残課題一覧 (`backlog.md`。対策元の `261223-repo-symmetry-backlog.md` を含む)
 
@@ -73,7 +73,7 @@
 
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
-| 目的・利用者 | 確認済み | 対策元の [BL-001](../past/261223-repo-symmetry-backlog.md#bl-001-シェルからツールを使う機能)、[BL-002](../past/261223-repo-symmetry-backlog.md#bl-002-登録コマンドを出力する-register)、[BL-004](../past/261223-repo-symmetry-backlog.md#bl-004-vs-code-での登録の確認) |
+| 目的・利用者 | 確認済み | 対策元の [BL-001](261223-repo-symmetry-backlog.md#bl-001-シェルからツールを使う機能)、[BL-002](261223-repo-symmetry-backlog.md#bl-002-登録コマンドを出力する-register)、[BL-004](261223-repo-symmetry-backlog.md#bl-004-vs-code-での登録の確認) |
 | 範囲・境界 | 確認済み | [Q-001](261223-shell-and-register-discussion.md#q-001-対象とする残課題)、[Q-002](261223-shell-and-register-discussion.md#q-002-リリースの単位)、[Q-005](261223-shell-and-register-discussion.md#q-005-シェルから使うコマンドの範囲)、[Q-008](261223-shell-and-register-discussion.md#q-008-register-が対応するエージェント) |
 | 入力・根拠 | 確認済み | 上の「参照資料と版」 |
 | 整合性・依存関係 | 確認済み | [Q-003](261223-shell-and-register-discussion.md#q-003-シェルから使うときの許可の決め方)、[Q-004](261223-shell-and-register-discussion.md#q-004-セッションを開始する方法)、[Q-009](261223-shell-and-register-discussion.md#q-009-register-の書式) |
@@ -140,6 +140,10 @@
 | 2026-12-23 20:23 | 範囲外の問題の記録 | `vm_exec` の同時呼び出しの失敗と、`exit` を含むスクリプトの結果を、`261223-shell-and-register-backlog.md` に記録。文書と help には制限として記載 |
 | 2026-12-23 20:24 | 成果物の承認の依頼 | 受入条件 8 項目への適合を確かめ、第 3 ゲートの承認を利用者に依頼 |
 | 2026-12-23 20:35 | 第 3 ゲートの通過 | 利用者が、成果物のコミットと、続けて残課題 2 件を調査して修正することを指示。前の案件の記録を `docs/prompts/past/` へ移動 |
+| 2026-12-23 20:40 | 残課題の対策 | [残課題一覧](261223-shell-and-register-backlog.md) の 2 件を調査して修正。自動テストに成功。テスト用の VM での確認は、利用者によるセッションの開始とアカウントの登録を待つ |
+| 2026-12-23 20:45 | リリースの了承 | 利用者が準備を終え、実機で確認できたら、修正のコミット、プッシュ、CI の確認、リリースまで進めることを了承 |
+| 2026-12-23 20:48 | 残課題の対策の確認 | テスト用の VM で、`exit` を含むスクリプトの結果と、2 つのセッションからの同時の呼び出しを確認。VM の状態とチェックポイントは控えと一致。登録したアカウントは削除 |
+| 2026-12-23 20:48 | 案件の終了 | 残課題がすべて片付いたため、この案件の記録を `docs/prompts/past/` へ移動。続けて main へ反映し、`v20261223.2.0` としてリリース |
 
 ## 反映と検証の記録
 

@@ -219,7 +219,7 @@ Table: Processes that tweezers starts
 | `tweezers-worker.exe` | Operating Hyper-V. One for the screen and input, one for power and checkpoints, each started when it is first needed |
 | `powershell.exe` | `vm_exec`. One per call |
 
-If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do power and checkpoint operations.
+If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do power and checkpoint operations. `vm_exec` runs one call at a time for each VM.
 
 ## Audit log
 

@@ -42,7 +42,7 @@ func (m *manager) changes() (out []worker.Request) {
 
 func manageDeps(m *manager, p policy.Policy) Deps {
 	p.AllowVMs = []string{"lab"}
-	return Deps{Worker: &fake{}, Manage: m, Policy: p, Exec: func(context.Context, worker.VM, string) (*guest.Result, error) {
+	return Deps{Worker: &fake{}, Manage: m, Policy: p, Exec: func(context.Context, worker.VM, string, time.Duration) (*guest.Result, error) {
 		return nil, errors.New("exec was called")
 	}}
 }
@@ -98,11 +98,13 @@ func TestExec(t *testing.T) {
 	defer l.Close()
 	d := manageDeps(&manager{}, policy.Policy{AllowExec: true})
 	d.Audit = l
-	d.Exec = func(ctx context.Context, vm worker.VM, script string) (*guest.Result, error) {
+	d.Exec = func(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error) {
 		if vm.ID != "id-1" {
 			t.Errorf("VM = %+v", vm)
 		}
 		if script == "slow" {
+			ctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}

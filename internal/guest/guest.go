@@ -31,14 +31,22 @@ const MaxOutput = 50000
 type Result struct {
 	Stdout    string `json:"stdout"`
 	Stderr    string `json:"stderr,omitempty" jsonschema:"error records and standard error of programs"`
-	Failed    bool   `json:"failed" jsonschema:"the script ended with a terminating error"`
-	ExitCode  *int   `json:"exit_code,omitempty" jsonschema:"exit code of the last program that the script ran"`
+	Failed    bool   `json:"failed" jsonschema:"the script stopped early, for example with a terminating error"`
+	ExitCode  *int   `json:"exit_code,omitempty" jsonschema:"exit code of exit, or else of the last program that the script ran"`
 	Truncated bool   `json:"truncated,omitempty" jsonschema:"the output was cut"`
 }
 
 // Run runs a script in the guest with the given account. Each call uses a new process and session.
-// When ctx ends, the process is killed and the session closes with it.
-func Run(ctx context.Context, c cred.Credential, text string) (*Result, error) {
+// When ctx ends or the timeout is reached, the process is killed and the session closes with it.
+// Calls for the same VM run one at a time. The timeout does not include the time that a call waits for others.
+func Run(ctx context.Context, c cred.Credential, text string, timeout time.Duration) (*Result, error) {
+	unlock, err := lock(ctx, c.VMID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	in, err := json.Marshal(map[string]any{"vm": c.VMID, "user": c.User, "password": c.Password, "script": text, "limit": MaxOutput})
 	if err != nil {
 		return nil, err

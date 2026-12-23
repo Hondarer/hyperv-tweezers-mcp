@@ -13,21 +13,51 @@ try {
         param($script, $limit)
         $ProgressPreference = 'SilentlyContinue'
         $global:LASTEXITCODE = $null
+        $global:tweezersExit = $null
+        # "exit" ends this whole command. Its value is kept in a variable first, and "finally" still returns the
+        # result.
+        $tokens = $problems = $null
+        $ast = [Management.Automation.Language.Parser]::ParseInput($script, [ref]$tokens, [ref]$problems)
+        if (-not $problems) {
+            $inserts = foreach ($e in $ast.FindAll({ $args[0] -is [Management.Automation.Language.ExitStatementAst] }, $true)) {
+                if ($e.Pipeline) {
+                    @{ at = $e.Pipeline.Extent.StartOffset; text = '($global:tweezersExit = ' }
+                    @{ at = $e.Pipeline.Extent.EndOffset; text = ')' }
+                } else { @{ at = $e.Extent.EndOffset; text = ' ($global:tweezersExit = 0)' } }
+            }
+            foreach ($i in $inserts | Sort-Object { $_.at } -Descending) { $script = $script.Insert($i.at, $i.text) }
+        }
+        $out = New-Object Text.StringBuilder
         $errors = New-Object Collections.ArrayList
-        $failed = $false
-        $out = try {
+        $failed = $true
+        $ended = $false
+        try {
             & ([scriptblock]::Create($script)) 2>&1 | ForEach-Object {
                 if ($_ -isnot [Management.Automation.ErrorRecord]) { $_ }
                 # Lines that a program wrote to standard error arrive as error records too.
                 elseif ($_.FullyQualifiedErrorId -like 'NativeCommandError*') { $null = $errors.Add($_.Exception.Message) }
                 else { $null = $errors.Add(($_ | Out-String).Trim()) }
-            } | Out-String -Width 500
-        } catch { $failed = $true; $null = $errors.Add(($_ | Out-String).Trim()) }
-        $cut = { param($s) if ($s.Length -gt $limit) { $s.Substring(0, $limit) } else { $s } }
-        $out = "$out"; $err = $errors -join "`n"
-        @{ stdout = (& $cut $out); stderr = (& $cut $err); failed = $failed; exitCode = $global:LASTEXITCODE
-           truncated = ($out.Length -gt $limit -or $err.Length -gt $limit) }
+            } | Out-String -Stream -Width 500 | ForEach-Object { $null = $out.AppendLine($_) }
+            $failed = $false
+            $ended = $true
+        } catch {
+            $ended = $true
+            $null = $errors.Add(($_ | Out-String).Trim())
+        } finally {
+            $code = $global:LASTEXITCODE
+            if (-not $ended) {
+                if ($null -ne $global:tweezersExit) {
+                    $failed = $false
+                    $code = [int]($global:tweezersExit -as [int])
+                } else { $code = $null; $null = $errors.Add('The script ended early, for example with exit in Invoke-Expression. Its exit code is not known.') }
+            }
+            $cut = { param($s) if ($s.Length -gt $limit) { $s.Substring(0, $limit) } else { $s } }
+            $out = "$out"; $err = $errors -join "`n"
+            @{ stdout = (& $cut $out); stderr = (& $cut $err); failed = $failed; exitCode = $code
+               truncated = ($out.Length -gt $limit -or $err.Length -gt $limit) }
+        }
     }
+    if ($null -eq $r) { throw 'the guest returned no result; the script may have ended its PowerShell process' }
     $result = @{ stdout = [string]$r.stdout; stderr = [string]$r.stderr; failed = [bool]$r.failed; exitCode = $r.exitCode; truncated = [bool]$r.truncated }
 } catch {
     $result = @{ error = $_.Exception.Message }

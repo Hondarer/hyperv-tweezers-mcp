@@ -41,7 +41,7 @@ func (h *host) Call(_ context.Context, req worker.Request) (*worker.Response, er
 	return &worker.Response{}, nil
 }
 
-func (h *host) exec(_ context.Context, _ worker.VM, script string) (*guest.Result, error) {
+func (h *host) exec(_ context.Context, _ worker.VM, script string, _ time.Duration) (*guest.Result, error) {
 	h.scripts = append(h.scripts, script)
 	if script == "fail" {
 		return nil, errors.New("the guest refused")

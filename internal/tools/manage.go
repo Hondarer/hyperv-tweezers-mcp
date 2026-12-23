@@ -24,7 +24,7 @@ const (
 )
 
 // ExecFunc runs a script in the guest with the stored credential of the VM.
-type ExecFunc func(ctx context.Context, vm worker.VM, script string) (*guest.Result, error)
+type ExecFunc func(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error)
 
 func (d Deps) addManage(s *mcp.Server) {
 	destructive := &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
@@ -203,9 +203,7 @@ func (d Deps) exec(ctx context.Context, _ *mcp.CallToolRequest, in execIn) (*mcp
 	if vm.State != "running" {
 		return nil, nil, d.record(rec, fmt.Errorf("the VM is not running (state: %s)", vm.State))
 	}
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(in.Timeout)*time.Second)
-	defer cancel()
-	res, err := d.Exec(runCtx, vm, in.Script)
+	res, err := d.Exec(ctx, vm, in.Script, time.Duration(in.Timeout)*time.Second)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("the script did not end in %d seconds; the session was closed, but programs it started may still run", in.Timeout)

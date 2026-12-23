@@ -126,7 +126,7 @@ Table: What the tests cover
 | `internal/cli` | Permissions and audit log through a session, conversion of arguments, saving images, exit codes, no secrets in errors |
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
-| `internal/guest` | Exchanging data with PowerShell |
+| `internal/guest` | Output, errors and exit codes of scripts, and calls that wait for each other. Scripts run in another process on the host instead of a guest |
 | `internal/worker` | Communication with `tweezers-worker`, time limits, conversion of the screen |
 | `make worker-test` | WMI calls of the published `tweezers-worker.exe` |
 

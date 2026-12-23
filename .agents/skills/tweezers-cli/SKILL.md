@@ -67,7 +67,6 @@ tweezers call vm_exec vm=my-test-vm script=@check.ps1 --field stdout
 - Write `text` and `script` to a UTF-8 file and pass it with `@FILE`, or pass them with `@-` or `--json -` from standard input. They are refused as `KEY=VALUE`.
 - After a tool prints `image: PATH`, open that file to see the screen. If you cannot read it there, add `--image FILE` with a path in your working folder, and delete the file afterwards.
 - Look at the screen after each input before you send the next one.
-- Run one `vm_exec` at a time for a VM. Calls at the same time can fail.
 - With several sessions, select one with `--session NAME`.
 
 ### Finish

@@ -126,7 +126,7 @@ Table: テストの内容
 | `internal/cli` | セッションを通した許可、操作ログ、引数の変換、画像の保存、終了コード、秘密がエラーに出ないこと |
 | `internal/doclinks` | 文書のリンク |
 | `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
-| `internal/guest` | PowerShell とのデータの受け渡し |
+| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、同時の呼び出しの順番待ち。ゲストの代わりに、ホストの別のプロセスで実行する |
 | `internal/worker` | `tweezers-worker` との通信、時間切れ、画面の変換 |
 | `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し |
 

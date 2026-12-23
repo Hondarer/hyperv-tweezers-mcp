@@ -16,11 +16,11 @@ tweezers credential set VM
 
 ## How a script runs
 
-- Make one call at a time for a VM. Calls at the same time can fail, for example with an error about the credential, and so can the calls right after them. Wait and try again.
+- Calls for the same VM run one at a time. The time that a call waits for others is not part of `timeout_seconds`.
 - Each call uses a new session. Variables, the current directory and environment variables do not remain for the next call.
 - It runs with the stored account. If that is an administrator, the script is elevated, without a UAC prompt.
 - It cannot show windows on the desktop of the signed-in user, and nothing can be entered while it runs. Pass options that avoid questions.
-- Return the result as output, for example with `Write-Output`. What `Write-Host` shows is not returned. Do not use `exit`: the output and the exit code are lost, and `failed` is `false`. Objects are easier to read after `ConvertTo-Json` or `Format-List`.
+- Return the result as output, for example with `Write-Output`. What `Write-Host` shows is not returned. Objects are easier to read after `ConvertTo-Json` or `Format-List`.
 
 ## Result
 
@@ -28,8 +28,8 @@ tweezers credential set VM
 | --- | --- |
 | `stdout` | Output of the script |
 | `stderr` | Error records, and standard error of programs |
-| `failed` | `true` if the script ended with a terminating error |
-| `exit_code` | Exit code of the last program that the script ran; absent if it ran none |
+| `failed` | `true` if the script stopped early, for example with a terminating error; `false` if it ended with `exit` |
+| `exit_code` | Exit code of `exit`, or else of the last program that the script ran; absent if there is neither |
 | `truncated` | `true` if the output was cut |
 
 `failed` is `false` when only a program failed or an error did not end the script. Check `exit_code` and `stderr` too. Put `$ErrorActionPreference = 'Stop'` first to end the script at the first error.
