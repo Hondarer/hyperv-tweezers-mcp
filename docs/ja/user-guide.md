@@ -271,6 +271,7 @@ Table: 症状と対処
 | VM が `does not exist or is not allowed` になる | `--allow-vm` の名前を確かめ、登録を直してサーバーを起動し直す |
 | ツールが `this is disabled` を返す | 表示されたオプションを登録に加えて、サーバーを起動し直す |
 | Linux ゲストで、入力した記号が変わる | ゲストのキーボード配列に合わせて `layout` を指定させる ([vm_type](tools.md#vm_type)) |
+| Windows ゲストの PowerShell に、入力した文字が出ない | ゲストのキーボード配列に合わせて `layout` を指定させる ([vm_type](tools.md#vm_type)) |
 | 拡張セッションで見ている画面と、ツールの画面が違う | ツールはコンソールを操作する。拡張セッションを閉じてから使う ([制限](tools.md#制限)) |
 | `the guest does not offer the shutdown integration service` と表示される | ゲストの起動が終わるまで待つ |
 | `no account is stored for this VM` と表示される | [アカウントを登録する](#ゲストのアカウントの登録) |

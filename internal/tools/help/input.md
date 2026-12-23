@@ -14,7 +14,8 @@
 
 - `vm_type` types printable ASCII characters. It cannot type other characters, and has no Enter or Tab: use `vm_key`.
 - Click the field first and check that it has the focus.
-- For Windows guests, leave `layout` out. The characters arrive whatever the keyboard layout of the guest is.
+- For Windows guests, leave `layout` out, except at a PowerShell prompt. The characters arrive whatever the keyboard layout of the guest is.
+- At a prompt of Windows PowerShell 5.1, text without `layout` does not arrive, and there is no error: PSReadLine 2.0.0 ignores input that is sent as characters. Set `layout` to `us` or `jp`, whichever the guest uses. With other layouts, some characters come out wrong.
 
 ### Linux guests
 

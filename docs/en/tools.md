@@ -164,7 +164,8 @@ Table: Arguments of vm_type
 | `layout` | string | | `us` or `jp`. Press the keys of this layout instead of sending characters |
 
 - Enter and Tab cannot be sent. Use [vm_key](#vm_key).
-- Leave `layout` out for Windows guests. The characters arrive as they are, whatever the keyboard layout of the guest is.
+- Leave `layout` out for Windows guests, except in the next case. The characters arrive as they are, whatever the keyboard layout of the guest is.
+- At a prompt of Windows PowerShell 5.1, text without `layout` does not arrive, and there is no error. Set `us` or `jp`, whichever the guest uses. PSReadLine 2.0.0, which comes with Windows and edits the line at the prompt, ignores input that is sent as characters.
 - Linux guests get key presses instead of characters. Without `layout`, those of the US layout (`us`). Set `jp` for guests with the Japanese layout.
 
 ### vm_key
@@ -342,15 +343,19 @@ Table: Verified scope
 | Creating and applying production checkpoints of a running VM | Verified | Same as above |
 | English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
 | While an enhanced session is connected | Verified | Same as above. See the [limitations](#limitations) |
+| Targets of `vm_type` without `layout`: the sign-in screen, the Run dialog, Notepad and cmd | Verified | Same host. Windows 11 Enterprise LTSC 2024 guest, generation 2 |
+| `vm_type` with `layout` set to `us` at a prompt of Windows PowerShell 5.1 (PSReadLine 2.0.0) | Verified | Same as above. US keyboard layout |
 | Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
 | `tweezers_help` and the help resources | Verified | Automated tests, and calls over standard input and output on Windows 11 |
-| Other Linux distributions and Wayland | Unverified | None |
+| Linux guest with Wayland: text, keys and click | Verified | Same host. Oracle Linux 9 with GNOME. Text typed into a terminal with the Japanese layout |
+| Other Linux distributions | Unverified | None |
 
 ## Limitations
 
 - Only VMs of the host on which `tweezers` runs can be used.
 - Text that is not ASCII cannot be typed.
 - Linux guests cannot receive characters from Hyper-V, so `vm_type` presses keys there. With layouts other than the US and Japanese ones, some characters come out wrong.
+- A PowerShell prompt with PSReadLine 2.0.0 to 2.1.0 ignores input that is sent as characters. `vm_type` works there with `layout`, but with layouts other than the US and Japanese ones, some characters come out wrong.
 - `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
 - While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.

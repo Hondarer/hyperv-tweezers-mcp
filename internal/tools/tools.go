@@ -137,7 +137,7 @@ func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screens
 type typeIn struct {
 	VM     string `json:"vm" jsonschema:"VM name or ID"`
 	Text   string `json:"text" jsonschema:"printable ASCII text, up to 1000 characters"`
-	Layout string `json:"layout,omitempty" jsonschema:"us or jp: press the keys of this layout instead of sending characters; for Linux guests set the layout of the guest, default us; leave it out for Windows"`
+	Layout string `json:"layout,omitempty" jsonschema:"us or jp: press the keys of this layout instead of sending characters; for Linux guests set the layout of the guest, default us; leave it out for Windows, except at a Windows PowerShell 5.1 prompt, which ignores characters"`
 }
 
 func (d Deps) typeText(ctx context.Context, _ *mcp.CallToolRequest, in typeIn) (*mcp.CallToolResult, any, error) {

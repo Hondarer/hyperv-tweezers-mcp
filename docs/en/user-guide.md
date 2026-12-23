@@ -269,6 +269,7 @@ Table: Symptoms and remedies
 | A VM `does not exist or is not allowed` | Check the name in `--allow-vm`, correct the registration and start the server again |
 | A tool returns `this is disabled` | Add the option in the message to the registration and start the server again |
 | Typed symbols change in a Linux guest | Have the agent set `layout` to the keyboard layout of the guest ([vm_type](tools.md#vm_type)) |
+| Typed text does not appear in PowerShell in a Windows guest | Have the agent set `layout` to the keyboard layout of the guest ([vm_type](tools.md#vm_type)) |
 | The screen in an enhanced session differs from that of the tools | The tools operate the console. Close the enhanced session first ([Limitations](tools.md#limitations)) |
 | `the guest does not offer the shutdown integration service` | Wait until the guest has started |
 | `no account is stored for this VM` | [Store an account](#storing-a-guest-account) |
