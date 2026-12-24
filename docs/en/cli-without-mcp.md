@@ -110,7 +110,7 @@ Table: Forms of arguments
 - If an argument is wrong, the reason is printed and the tool is not called. The reason does not contain the value.
 
 > [!NOTE]
-> By default, Windows PowerShell 5.1 turns characters other than ASCII into `?` when it pipes text to a program. Save a script with such characters as a UTF-8 file and pass it with `script=@FILE`.
+> By default, Windows PowerShell 5.1 turns characters other than ASCII into `?` when it pipes text to a program. Save a text or a script with such characters as a UTF-8 file and pass it with `text=@FILE` or `script=@FILE`.
 
 ## Results
 

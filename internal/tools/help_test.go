@@ -55,7 +55,7 @@ func TestHelpTopics(t *testing.T) {
 		}
 	}
 	_, overview := call(t, cs, "tweezers_help", nil)
-	for _, want := range []string{"| `--allow-power` | permitted |", "| `--allow-exec` | not permitted |", "| Text per `vm_type` call | 1000 characters |"} {
+	for _, want := range []string{"| `--allow-power` | permitted |", "| `--allow-exec` | not permitted |", "| Text per `vm_type` call | 500 characters |"} {
 		if !strings.Contains(overview, want) {
 			t.Errorf("overview lacks %q", want)
 		}

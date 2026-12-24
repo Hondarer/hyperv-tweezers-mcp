@@ -49,6 +49,7 @@ internal static class SelfTest
         {
             var ascii = string.Concat(Enumerable.Range(0x20, 0x5F).Select(i => (char)i));
             return HyperV.KeyPresses(ascii, "us").Count == ascii.Length && HyperV.KeyPresses(ascii, "jp").Count == ascii.Length
+                && HyperV.KeyPress(0x73) is [0x73, 0xF3]
                 && HyperV.KeyPresses("a", "us") is [[0x1E, 0x9E]]
                 && HyperV.KeyPresses("@_", "us") is [[0x2A, 0x03, 0x83, 0xAA], [0x2A, 0x0C, 0x8C, 0xAA]]
                 && HyperV.KeyPresses("@_", "jp") is [[0x1A, 0x9A], [0x2A, 0x73, 0xF3, 0xAA]];
@@ -58,13 +59,32 @@ internal static class SelfTest
             static string Item(string data) =>
                 "<INSTANCE CLASSNAME=\"Msvm_KvpExchangeDataItem\"><PROPERTY NAME=\"Data\" TYPE=\"string\"><VALUE>" + data +
                 "</VALUE></PROPERTY><PROPERTY NAME=\"Name\" TYPE=\"string\"><VALUE>OSPlatformId</VALUE></PROPERTY></INSTANCE>";
-            return HyperV.IsOpenSource([Item("129")]) && !HyperV.IsOpenSource([Item("2")]) && !HyperV.IsOpenSource([]);
+            return HyperV.KernelOf([Item("129")]) == HyperV.Kernel.OpenSource && HyperV.KernelOf([Item("2")]) == HyperV.Kernel.Windows
+                && HyperV.KernelOf([Item("0")]) == HyperV.Kernel.Unknown && HyperV.KernelOf([Item("")]) == HyperV.Kernel.Unknown
+                && HyperV.KernelOf([]) == HyperV.Kernel.Unknown;
         });
+        ok &= Check("text that is not ASCII", () =>
+        {
+            static bool Refused(HyperV.Kernel kernel)
+            {
+                try
+                {
+                    HyperV.RequireWindows(kernel);
+                    return false;
+                }
+                catch (OperationException)
+                {
+                    return true;
+                }
+            }
+            return !Refused(HyperV.Kernel.Windows) && Refused(HyperV.Kernel.OpenSource) && Refused(HyperV.Kernel.Unknown);
+        });
+        ok &= Check("characters", () => HyperV.Characters("aあ😀𠮷").SequenceEqual(["a", "あ", "😀", "𠮷"]));
         ok &= Check("JSON", () =>
         {
-            var request = JsonSerializer.Deserialize("""{"id":7,"op":"keys","modifiers":[91],"key":82}""", ProtocolJson.Default.Request);
+            var request = JsonSerializer.Deserialize("""{"id":7,"op":"keys","modifiers":[91],"key":82,"scancode":53,"slow":true}""", ProtocolJson.Default.Request);
             var line = JsonSerializer.Serialize(new Response { Id = 7, Screen = new Screen { Rgb565 = [1] } }, ProtocolJson.Default.Response);
-            return request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82 } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
+            return request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82, Scancode: 53, Slow: true } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
         });
         return ok ? 0 : 1;
     }

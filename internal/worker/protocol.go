@@ -3,7 +3,7 @@
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 3
+const ProtocolVersion = 4
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
@@ -12,9 +12,11 @@ type Request struct {
 	VM         string   `json:"vm,omitempty"`
 	Text       string   `json:"text,omitempty"`
 	Layout     string   `json:"layout,omitempty"`
+	Slow       bool     `json:"slow,omitempty"`
 	Checkpoint string   `json:"checkpoint,omitempty"`
 	Modifiers  []uint32 `json:"modifiers,omitempty"`
 	Key        uint32   `json:"key,omitempty"`
+	Scancode   uint32   `json:"scancode,omitempty"` // pressed instead of Key
 	Action     string   `json:"action,omitempty"`
 	X          int      `json:"x,omitempty"`
 	Y          int      `json:"y,omitempty"`
@@ -30,6 +32,7 @@ type Response struct {
 	Hello       *Hello       `json:"hello"`
 	VMs         []VM         `json:"vms"`
 	Screen      *Screen      `json:"screen"`
+	Typed       string       `json:"typed"` // "characters", or the layout whose keys were pressed
 	Checkpoints []Checkpoint `json:"checkpoints"`
 }
 

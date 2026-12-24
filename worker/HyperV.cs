@@ -104,8 +104,11 @@ internal sealed partial class HyperV
         return true;
     }
 
-    public void PressKeys(string vm, uint[] modifiers, uint key)
+    /// <summary>Presses a key by its scan code, or by its virtual-key code if there is no scan code.</summary>
+    public void PressKeys(string vm, uint[] modifiers, uint key, uint scancode)
     {
+        if (scancode >= Released)
+            throw new OperationException("invalid scan code");
         using var system = Running(vm);
         using var keyboard = Device(system, "Msvm_Keyboard");
         var pressed = new Stack<uint>();
@@ -116,7 +119,10 @@ internal sealed partial class HyperV
                 pressed.Push(m);
                 Invoke(keyboard, "PressKey", ("keyCode", m));
             }
-            Invoke(keyboard, "TypeKey", ("keyCode", key));
+            if (scancode != 0)
+                Invoke(keyboard, "TypeScancodes", ("scancodes", KeyPress((byte)scancode)));
+            else
+                Invoke(keyboard, "TypeKey", ("keyCode", key));
         }
         finally
         {

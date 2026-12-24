@@ -77,7 +77,7 @@ Table: Tool list
 | `tweezers_help` | Return the usage guide | None |
 | `vm_list` | List the allowed VMs and their state | None |
 | `vm_screenshot` | Return the screen as an image | None |
-| `vm_type` | Type printable ASCII text | `--allow-input` |
+| `vm_type` | Type text | `--allow-input` |
 | `vm_key` | Press a key or a combination | `--allow-input` |
 | `vm_mouse` | Move the mouse, click, scroll | `--allow-input` |
 | `vm_power` | Start, shut down, restart or turn off | `--allow-power` |
@@ -160,13 +160,41 @@ Table: Arguments of vm_type
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `vm` | string | Yes | Name or ID of the VM |
-| `text` | string | Yes | Printable ASCII text, 1 to 1000 characters |
+| `text` | string | Yes | 1 to 500 characters. Characters that are not ASCII work only in Windows guests and without `layout` |
 | `layout` | string | | `us` or `jp`. Press the keys of this layout instead of sending characters |
+| `slow` | boolean | | If `true`, wait 50 milliseconds after each character. Default `false` |
 
-- Enter and Tab cannot be sent. Use [vm_key](#vm_key).
-- Leave `layout` out for Windows guests, except in the next case. The characters arrive as they are, whatever the keyboard layout of the guest is.
-- At a prompt of Windows PowerShell 5.1, text without `layout` does not arrive, and there is no error. Set `us` or `jp`, whichever the guest uses. PSReadLine 2.0.0, which comes with Windows and edits the line at the prompt, ignores input that is sent as characters.
+- Enter and Tab cannot be sent. Use [vm_key](#vm_key). Other control characters and invisible format characters, such as the one that joins several emoji, are refused too.
+- Leave `layout` out for Windows guests. The characters, also Japanese ones and emoji, arrive as they are, whatever the keyboard layout of the guest is. PowerShell prompts are an exception ([Typing at a PowerShell prompt](#typing-at-a-powershell-prompt)).
 - Linux guests get key presses instead of characters. Without `layout`, those of the US layout (`us`). Set `jp` for guests with the Japanese layout.
+- While it is not known whether the guest runs Windows, such as right after the start, text that is not ASCII is an error.
+
+After the size of the screen, the text tells whether the text was sent as characters, or the keys of which layout were pressed.
+
+```text
+my-test-vm: 1024x768 pixels; the text was sent as characters
+my-test-vm: 1024x768 pixels; the text was sent as key presses of the us layout
+```
+
+CodeBlock: Text of the result of vm_type
+
+#### When characters are lost
+
+Some programs lose part of the fast input. Notepad of Windows 11 is one of them, and loses characters with `layout` too. Set `slow` to `true` for Notepad, and when the returned screen shows that characters are missing. In that case, delete what was typed and type it again. 500 characters take about 30 seconds.
+
+#### Typing at a PowerShell prompt
+
+PSReadLine edits the line at the prompt. In a classic console window (conhost), its versions 2.0.0 to 2.1.0 ignore input that is sent as characters. There is no error. Windows PowerShell 5.1 comes with 2.0.0. Use the first of these ways that is possible.
+
+1. Open PowerShell without PSReadLine. Press `win+r` with `vm_key` and type the command below. Japanese text can be typed too. That window has no completion and no history.
+2. In a guest with Windows Terminal, open `wt powershell` in the same way. Japanese text can be typed too, but set `slow` to `true`: without it, a character that comes twice in a row can arrive three times.
+3. In a window that is already open, set `layout` to `us` or `jp`, whichever the guest uses. Only ASCII text can be typed. If an input method is on, it converts the text.
+
+```text
+conhost powershell -NoExit -Command Remove-Module PSReadLine
+```
+
+CodeBlock: Command that opens PowerShell without PSReadLine
 
 ### vm_key
 
@@ -177,7 +205,8 @@ Table: Arguments of vm_key
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `vm` | string | Yes | Name or ID of the VM |
-| `key` | string | Yes | Modifiers and a key joined by `+`, such as `enter`, `alt+f4`, `win+r`, `ctrl+alt+delete` |
+| `key` | string | Yes | Modifiers and a key joined by `+`, such as `enter`, `alt+f4`, `win+r`, `ctrl+/`, `ctrl+alt+delete` |
+| `layout` | string | | `us` or `jp`. The keyboard layout of the guest, which gives the place of a symbol key. No effect on other keys |
 
 Table: Available keys
 
@@ -189,8 +218,29 @@ Table: Available keys
 | Input and editing | `enter`, `tab`, `space`, `backspace`, `escape` (`esc`), `insert`, `delete` (`del`) |
 | Movement | `left`, `right`, `up`, `down`, `home`, `end`, `pageup`, `pagedown` |
 | Other | `win`, `menu` |
+| Symbols | See the next table |
 
-Case does not matter. Send symbols with `vm_type`.
+Case does not matter.
+
+The place of a symbol key depends on the layout. The symbols that the layout gives without Shift are the names of the keys.
+
+Table: Available symbols
+
+| `layout` | Symbols |
+| --- | --- |
+| Left out | `-` `;` `,` `.` `/` |
+| `us` | `-` `=` `[` `]` `\` `;` `'` `` ` `` `,` `.` `/` |
+| `jp` | `-` `^` `@` `[` `]` `;` `:` `,` `.` `/` `\`, and `yen` as a name |
+
+- Without `layout`, only the five symbols that have the same place in `us` and `jp` are available. The others return an error: set the layout of the guest.
+- `\` of `jp` is the key next to the right Shift (`\` and `_`). `yen` is the key next to Backspace (`¥` and `|`).
+- Write a symbol that needs Shift with `shift`. Ctrl+? of the US layout is `ctrl+shift+/`.
+
+```json
+{"vm": "my-test-vm", "key": "ctrl+[", "layout": "jp"}
+```
+
+CodeBlock: Arguments that press Ctrl+[ in a guest with the Japanese layout
 
 ### vm_mouse
 
@@ -343,20 +393,30 @@ Table: Verified scope
 | Creating and applying production checkpoints of a running VM | Verified | Same as above |
 | English and German keyboard layouts in the guest | Verified | Same as above. All printable ASCII characters with `vm_type` |
 | While an enhanced session is connected | Verified | Same as above. See the [limitations](#limitations) |
-| Targets of `vm_type` without `layout`: the sign-in screen, the Run dialog, Notepad and cmd | Verified | Same host. Windows 11 Enterprise LTSC 2024 guest, generation 2 |
-| `vm_type` with `layout` set to `us` at a prompt of Windows PowerShell 5.1 (PSReadLine 2.0.0) | Verified | Same as above. US keyboard layout |
+| Targets of `vm_type` without `layout`: the sign-in screen, the Run dialog and cmd | Verified | Same host. Windows 11 Enterprise LTSC 2024 guest, generation 2 |
+| `vm_type` with `slow` into Notepad | Verified | Same host. Windows 11 Enterprise guest, generation 2. 500 characters four times each for ASCII and for Japanese, emoji and others, and twice with `layout` set to `jp`; all of them matched |
+| `vm_type` without `slow` for about 500 characters of mixed Japanese text and emoji: PowerShell without PSReadLine in a console window, a text field in Edge | Verified | Same as above |
+| `vm_type` with `slow` for Japanese text in PowerShell (PSReadLine 2.0.0) in Windows Terminal | Verified | Same as above. 480 characters three times; all of them matched. Without `slow`, two of three texts got one character more |
+| Refusal of text that is not ASCII right after the start | Verified | Same as above |
+| `vm_type` with `layout` at a prompt of Windows PowerShell 5.1 (PSReadLine 2.0.0) | Verified | Same host. `us` in a Windows 11 Enterprise LTSC 2024 guest with the US layout, `jp` in a Windows 11 Enterprise guest with the Japanese layout |
 | Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
 | `tweezers_help` and the help resources | Verified | Automated tests, and calls over standard input and output on Windows 11 |
 | Linux guest with Wayland: text, keys and click | Verified | Same host. Oracle Linux 9 with GNOME. Text typed into a terminal with the Japanese layout |
+| Linux guest: `vm_type` with and without `slow` on a text console, and refusal of text that is not ASCII | Verified | Same host. Ubuntu 22.04, generation 2, US layout. 200 ASCII characters three times without `slow` and once with it; all of them matched |
+| Symbol keys of `vm_key` in a Windows guest with the Japanese layout | Verified | Same host. Windows 11 Enterprise guest, generation 2. The right keys arrived in a console window for the 12 of `jp` with `ctrl` and with `ctrl+shift`, and for the five without `layout` with `ctrl`. Also `win+.` |
+| Symbol keys of `vm_key` in a Linux guest with the US layout | Verified | Same host. Text console of Ubuntu 22.04, generation 2. The 11 of `us`, with and without `shift` |
+| Ctrl with a symbol key in a Linux guest, and symbol keys of `us` in a Windows guest with the US layout | Unverified | None |
 | Other Linux distributions | Unverified | None |
 
 ## Limitations
 
 - Only VMs of the host on which `tweezers` runs can be used.
-- Text that is not ASCII cannot be typed.
+- `vm_type` can type characters that are not ASCII only in Windows guests.
 - Linux guests cannot receive characters from Hyper-V, so `vm_type` presses keys there. With layouts other than the US and Japanese ones, some characters come out wrong.
-- A PowerShell prompt with PSReadLine 2.0.0 to 2.1.0 ignores input that is sent as characters. `vm_type` works there with `layout`, but with layouts other than the US and Japanese ones, some characters come out wrong.
+- A prompt with PSReadLine 2.0.0 to 2.1.0 in a classic console window ignores input that is sent as characters ([Typing at a PowerShell prompt](#typing-at-a-powershell-prompt)).
+- The tools cannot tell that characters were lost. Check the returned screen ([When characters are lost](#when-characters-are-lost)).
 - `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
+- With layouts other than the US and Japanese ones, some symbol keys of `vm_key` are at other places. If `layout` is not the layout of the guest, another key is pressed without an error.
 - While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
 - `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.

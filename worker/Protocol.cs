@@ -12,9 +12,13 @@ internal sealed class Request
     public string? Text { get; set; }
     /// <summary>Keyboard layout for typing with key presses. Empty lets the worker choose.</summary>
     public string? Layout { get; set; }
+    /// <summary>Wait after each character of the text.</summary>
+    public bool Slow { get; set; }
     public string? Checkpoint { get; set; }
     public uint[]? Modifiers { get; set; }
     public uint Key { get; set; }
+    /// <summary>Scan code (set 1) of a key to press instead of Key, for symbols.</summary>
+    public uint Scancode { get; set; }
     public string? Action { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
@@ -33,6 +37,8 @@ internal sealed class Response
     public Hello? Hello { get; set; }
     public List<VmInfo>? Vms { get; set; }
     public Screen? Screen { get; set; }
+    /// <summary>How the text was typed: "characters", or the layout whose keys were pressed.</summary>
+    public string? Typed { get; set; }
     public List<CheckpointInfo>? Checkpoints { get; set; }
 }
 

@@ -5,7 +5,7 @@ The settings above hold the numbers. This is what tweezers cannot do, and what t
 | Not possible | Instead |
 | --- | --- |
 | Operating VMs of another host | Run tweezers on that host. |
-| Typing characters that are not ASCII | In a Windows guest, use `vm_exec` to write them to a file or to the program. |
+| Typing characters that are not ASCII in a Linux guest | Type a command that writes them, such as `printf` with escape codes. |
 | Reading the screen as text | `vm_exec` returns text in Windows guests. |
 | `vm_exec` in a Linux guest | Type the command in a terminal and read the screen. |
 | Copying files to or from the guest | Small text files can be written and read with `vm_exec`. |

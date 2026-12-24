@@ -197,7 +197,7 @@ func TestPolicyAndAuditLog(t *testing.T) {
 		want string
 		args []string
 	}{
-		{0, "", []string{"vm_key", "vm=LAB", "key=enter"}},
+		{0, "", []string{"vm_key", "vm=LAB", "key=ctrl+=", "layout=us"}},
 		{1, "does not exist or is not allowed", []string{"vm_key", "vm=prod", "key=enter"}},
 		{1, "--allow-power", []string{"vm_power", "vm=lab", "action=start"}},
 		{1, "--allow-exec", []string{"vm_exec", "vm=lab", "script=@-"}},
@@ -207,7 +207,7 @@ func TestPolicyAndAuditLog(t *testing.T) {
 			t.Errorf("%q: exit code %d, %s", c.args, code, errOut)
 		}
 	}
-	if len(h.requests) != 1 || h.requests[0].Op != "keys" || h.requests[0].VM != "id-1" {
+	if len(h.requests) != 1 || h.requests[0].Op != "keys" || h.requests[0].Scancode != 0x0D || h.requests[0].VM != "id-1" {
 		t.Errorf("the host got %+v", h.requests)
 	}
 	b, _ := os.ReadFile(log)

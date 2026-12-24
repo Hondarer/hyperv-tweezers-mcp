@@ -1,4 +1,5 @@
 using System.Management;
+using System.Text;
 using System.Xml.Linq;
 
 namespace Tweezers.Worker;
@@ -8,6 +9,12 @@ internal sealed partial class HyperV
 {
     private const byte ShiftScancode = 0x2A;
     private const byte Released = 0x80;
+
+    /// <summary>
+    /// The wait after each character of slow typing. Notepad of Windows 11 loses some of the faster input, sent
+    /// as characters or as keys: lines broke with waits of up to 30 ms, and none did with 45 ms.
+    /// </summary>
+    private const int SlowMs = 50;
 
     // Keys by scan code (set 1): the character without and with shift.
     private static readonly (byte Code, string Chars)[] LetterKeys =
@@ -35,25 +42,57 @@ internal sealed partial class HyperV
     };
 
     /// <summary>
-    /// Types ASCII text. Hyper-V sends characters, which do not depend on the keyboard layout of the guest, but
-    /// the keyboard driver of Linux takes them for scan codes and types something else. Such guests get key
-    /// presses instead, for the given layout. An empty layout means characters, or "us" for such guests.
+    /// Types text and returns how: "characters", or the layout whose keys were pressed. Hyper-V sends characters,
+    /// which do not depend on the keyboard layout of the guest, but the keyboard driver of Linux takes them for
+    /// scan codes and types something else. Such guests get key presses instead, for the given layout. An empty
+    /// layout means characters, or "us" for such guests.
     /// </summary>
-    public void TypeText(string vm, string text, string layout)
+    public string TypeText(string vm, string text, string layout, bool slow)
     {
         using var system = Running(vm);
         using var keyboard = Device(system, "Msvm_Keyboard");
-        if (layout == "" && NeedsKeyPresses(system))
-            layout = "us";
         if (layout == "")
         {
-            Invoke(keyboard, "TypeText", ("asciiText", text));
-            return;
+            var kernel = KernelOf(system);
+            if (!Ascii.IsValid(text))
+                RequireWindows(kernel);
+            if (kernel == Kernel.OpenSource)
+                layout = "us";
+        }
+        if (layout == "")
+        {
+            foreach (var part in slow ? Characters(text) : [text])
+            {
+                Invoke(keyboard, "TypeText", ("asciiText", part));
+                if (slow)
+                    Thread.Sleep(SlowMs);
+            }
+            return "characters";
         }
         // One call per character: from somewhere between 12 and 24 codes per call, Hyper-V drops the first ones.
         foreach (var codes in KeyPresses(text, layout))
+        {
             Invoke(keyboard, "TypeScancodes", ("scancodes", codes));
+            if (slow)
+                Thread.Sleep(SlowMs);
+        }
+        return layout;
     }
+
+    /// <summary>
+    /// Refuses text that is not ASCII unless the guest is known to run Windows. A Linux guest whose kernel is not
+    /// known yet would take the characters for scan codes, and so for keys such as Enter.
+    /// </summary>
+    internal static void RequireWindows(Kernel kernel)
+    {
+        if (kernel == Kernel.OpenSource)
+            throw new OperationException("this guest takes key presses, which can type ASCII text only");
+        if (kernel != Kernel.Windows)
+            throw new OperationException("it is not known yet whether this guest runs Windows, so only ASCII text can be typed; wait until the guest has started");
+    }
+
+    /// <summary>Splits text into characters. The two halves of a surrogate pair stay together.</summary>
+    internal static IEnumerable<string> Characters(string text) => text.EnumerateRunes().Select(r => r.ToString());
 
     /// <summary>Returns the scan codes of each character. All of them are looked up before any is sent.</summary>
     internal static List<byte[]> KeyPresses(string text, string layout)
@@ -66,17 +105,20 @@ internal sealed partial class HyperV
         return presses;
     }
 
-    private bool NeedsKeyPresses(ManagementObject system)
+    internal enum Kernel { Unknown, Windows, OpenSource }
+
+    private Kernel KernelOf(ManagementObject system)
     {
         using var kvp = Query($"SELECT * FROM Msvm_KvpExchangeComponent WHERE SystemName='{system["Name"]}'");
-        return kvp?["GuestIntrinsicExchangeItems"] is string[] items && IsOpenSource(items);
+        return kvp?["GuestIntrinsicExchangeItems"] is string[] items ? KernelOf(items) : Kernel.Unknown;
     }
 
     /// <summary>
-    /// Tells whether the kernel of the guest identified itself to Hyper-V as an open source one. Hyper-V fills in
-    /// OSPlatformId without a daemon in the guest: 2 for Windows, 129 for Linux. The top bit means open source.
+    /// Tells as what the kernel of the guest identified itself to Hyper-V. Hyper-V fills in OSPlatformId without a
+    /// daemon in the guest: 2 for Windows, 129 for Linux. The top bit means open source. There is no value at first
+    /// after the start.
     /// </summary>
-    internal static bool IsOpenSource(string[] items)
+    internal static Kernel KernelOf(string[] items)
     {
         foreach (var item in items)
         {
@@ -89,10 +131,10 @@ internal sealed partial class HyperV
                     case "Data": data = (string?)property.Element("VALUE"); break;
                 }
             }
-            if (name == "OSPlatformId")
-                return uint.TryParse(data, out uint id) && (id & 0x80) != 0;
+            if (name == "OSPlatformId" && uint.TryParse(data, out uint id))
+                return (id & 0x80) != 0 ? Kernel.OpenSource : id == 2 ? Kernel.Windows : Kernel.Unknown;
         }
-        return false;
+        return Kernel.Unknown;
     }
 
     private static IEnumerable<(byte Code, string Chars)> Row(byte first, string keys) =>
@@ -103,11 +145,12 @@ internal sealed partial class HyperV
         var codes = new Dictionary<char, byte[]>();
         foreach (var (code, chars) in keys)
         {
-            byte up = (byte)(code | Released);
-            codes.TryAdd(chars[0], [code, up]);
+            codes.TryAdd(chars[0], KeyPress(code));
             if (chars.Length > 1)
-                codes.TryAdd(chars[1], [ShiftScancode, code, up, ShiftScancode | Released]);
+                codes.TryAdd(chars[1], [ShiftScancode, .. KeyPress(code), ShiftScancode | Released]);
         }
         return codes;
     }
+
+    internal static byte[] KeyPress(byte code) => [code, (byte)(code | Released)];
 }

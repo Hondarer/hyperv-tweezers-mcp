@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Tweezers.Worker;
 
-const int ProtocolVersion = 3;
+const int ProtocolVersion = 4;
 
 if (args is ["--self-test"])
     return SelfTest.Run();
@@ -63,10 +63,10 @@ void Handle(Request r, Response response)
             response.Screen = hyperv.Capture(Vm(r), r.SettleMs, r.TimeoutMs);
             break;
         case "type":
-            hyperv.TypeText(Vm(r), r.Text ?? "", r.Layout ?? "");
+            response.Typed = hyperv.TypeText(Vm(r), r.Text ?? "", r.Layout ?? "", r.Slow);
             break;
         case "keys":
-            hyperv.PressKeys(Vm(r), r.Modifiers ?? [], r.Key);
+            hyperv.PressKeys(Vm(r), r.Modifiers ?? [], r.Key, r.Scancode);
             break;
         case "ctrl_alt_del":
             hyperv.CtrlAltDel(Vm(r));

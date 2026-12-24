@@ -1,9 +1,11 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +26,9 @@ func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, er
 		return &worker.Response{VMs: []worker.VM{{ID: "id-1", Name: "lab", State: "running"}, {ID: "id-2", Name: "prod", State: "running"}}}, nil
 	case "screen":
 		return &worker.Response{Screen: &worker.Screen{Width: 1, Height: 1, RGB565: []byte{0, 0}, Settled: true}}, nil
+	}
+	if req.Op == "type" {
+		return &worker.Response{Typed: cmp.Or(req.Layout, "characters")}, nil
 	}
 	return &worker.Response{}, nil
 }
@@ -113,10 +118,19 @@ func TestRefused(t *testing.T) {
 		"type to another VM":            {allowed, "vm_type", map[string]any{"vm": "prod", "text": "a"}},
 		"screenshot of another VM":      {allowed, "vm_screenshot", map[string]any{"vm": "id-2"}},
 		"new line":                      {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\n"}},
-		"not ASCII":                     {allowed, "vm_type", map[string]any{"vm": "lab", "text": "あ"}},
+		"tab":                           {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\t"}},
+		"delete character":              {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\u007f"}},
+		"joined emoji":                  {allowed, "vm_type", map[string]any{"vm": "lab", "text": "👨\u200d👩"}},
+		"text direction":                {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\u202eb"}},
+		"line separator":                {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\u2028b"}},
+		"not ASCII with a layout":       {allowed, "vm_type", map[string]any{"vm": "lab", "text": "あ", "layout": "jp"}},
 		"unknown layout":                {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a", "layout": "de"}},
 		"empty text":                    {allowed, "vm_type", map[string]any{"vm": "lab", "text": ""}},
 		"long text":                     {allowed, "vm_type", map[string]any{"vm": "lab", "text": strings.Repeat("a", maxText+1)}},
+		"long text that is not ASCII":   {allowed, "vm_type", map[string]any{"vm": "lab", "text": strings.Repeat("あ", maxText+1)}},
+		"symbol without its layout":     {allowed, "vm_key", map[string]any{"vm": "lab", "key": "ctrl+["}},
+		"symbol with shift":             {allowed, "vm_key", map[string]any{"vm": "lab", "key": "ctrl+?", "layout": "us"}},
+		"key with an unknown layout":    {allowed, "vm_key", map[string]any{"vm": "lab", "key": "a", "layout": "de"}},
 		"unknown key":                   {allowed, "vm_key", map[string]any{"vm": "lab", "key": "nope"}},
 		"unknown action":                {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "drag"}},
 		"scroll without steps":          {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "scroll"}},
@@ -136,6 +150,55 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+func TestKeyLayout(t *testing.T) {
+	ctrl := []uint32{0x11}
+	for _, c := range []struct {
+		args map[string]any
+		want worker.Request
+	}{
+		{map[string]any{"key": "ctrl+/"}, worker.Request{Modifiers: ctrl, Scancode: 0x35}},
+		{map[string]any{"key": "ctrl+[", "layout": "us"}, worker.Request{Modifiers: ctrl, Scancode: 0x1A}},
+		{map[string]any{"key": "ctrl+[", "layout": "jp"}, worker.Request{Modifiers: ctrl, Scancode: 0x1B}},
+		{map[string]any{"key": "ctrl+c", "layout": "jp"}, worker.Request{Modifiers: ctrl, Key: 0x43}},
+	} {
+		f := &fake{}
+		c.args["vm"] = "lab"
+		res, text := call(t, connect(t, Deps{Worker: f, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}}), "vm_key", c.args)
+		if res.IsError || text != "lab: 1x1 pixels" {
+			t.Errorf("%v: %s", c.args, text)
+		}
+		c.want.Op, c.want.VM = "keys", "id-1"
+		if got := f.inputs(); len(got) != 1 || !reflect.DeepEqual(got[0], c.want) {
+			t.Errorf("%v: sent %+v", c.args, got)
+		}
+	}
+}
+
+func TestType(t *testing.T) {
+	const image = "lab: 1x1 pixels; the text was sent as "
+	for _, c := range []struct {
+		args map[string]any
+		want worker.Request
+		text string
+	}{
+		{map[string]any{"text": "a"}, worker.Request{Text: "a"}, image + "characters"},
+		{map[string]any{"text": "日本語 €😀𠮷❤️"}, worker.Request{Text: "日本語 €😀𠮷❤️"}, image + "characters"},
+		{map[string]any{"text": strings.Repeat("😀", maxText), "slow": true}, worker.Request{Text: strings.Repeat("😀", maxText), Slow: true}, image + "characters"},
+		{map[string]any{"text": "a", "layout": "jp", "slow": true}, worker.Request{Text: "a", Layout: "jp", Slow: true}, image + "key presses of the jp layout"},
+	} {
+		f := &fake{}
+		c.args["vm"] = "lab"
+		res, text := call(t, connect(t, Deps{Worker: f, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}}), "vm_type", c.args)
+		if res.IsError || text != c.text {
+			t.Errorf("%v: %s", c.args, text)
+		}
+		c.want.Op, c.want.VM = "type", "id-1"
+		if got := f.inputs(); len(got) != 1 || !reflect.DeepEqual(got[0], c.want) {
+			t.Errorf("%v: sent %+v", c.args, got)
+		}
+	}
+}
+
 func TestAuditHidesText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.jsonl")
 	l, err := audit.Open(path)
@@ -146,16 +209,18 @@ func TestAuditHidesText(t *testing.T) {
 	cs := connect(t, Deps{Worker: &fake{}, Audit: l, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}})
 	call(t, cs, "vm_type", map[string]any{"vm": "lab", "text": "s3cret"})
 	call(t, cs, "vm_type", map[string]any{"vm": "lab", "text": "s3cret\n"})
+	call(t, cs, "vm_type", map[string]any{"vm": "lab", "text": "s3cretあ", "layout": "us"})
 	call(t, cs, "vm_key", map[string]any{"vm": "lab", "key": "s3cret"})
+	call(t, cs, "vm_key", map[string]any{"vm": "lab", "key": "s3cret++"})
 	call(t, cs, "vm_key", map[string]any{"vm": "lab", "key": "enter"})
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(data), "\n"); n != 4 {
-		t.Errorf("%d records, want 4", n)
+	if n := strings.Count(string(data), "\n"); n != 6 {
+		t.Errorf("%d records, want 6", n)
 	}
-	if strings.Contains(string(data), "s3cret") || !strings.Contains(string(data), "6 characters") {
+	if strings.Contains(string(data), "s3cret") || !strings.Contains(string(data), "6 characters") || !strings.Contains(string(data), "7 characters") {
 		t.Errorf("audit log: %s", data)
 	}
 }

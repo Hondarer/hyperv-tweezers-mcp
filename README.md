@@ -29,7 +29,7 @@ Table: Tools
 | `tweezers_help` | Return the usage guide |
 | `vm_list` | List the allowed VMs and their state |
 | `vm_screenshot` | Return the screen as an image |
-| `vm_type` | Type printable ASCII text |
+| `vm_type` | Type text |
 | `vm_key` | Press a key or combination, such as `win+r` or `ctrl+alt+delete` |
 | `vm_mouse` | Move, click, double-click, right-click or scroll at a pixel |
 | `vm_power` | Start, shut down, restart or turn off |
@@ -126,7 +126,7 @@ Table: ツール
 | `tweezers_help` | 使い方の案内を返す |
 | `vm_list` | 許可された VM と状態の一覧を返す |
 | `vm_screenshot` | 画面を画像で返す |
-| `vm_type` | 印字可能な ASCII 文字列を入力する |
+| `vm_type` | 文字列を入力する |
 | `vm_key` | `win+r` や `ctrl+alt+delete` などのキーを押す |
 | `vm_mouse` | 指定したピクセルで移動、クリック、ダブルクリック、右クリック、スクロールをする |
 | `vm_power` | 起動、シャットダウン、再起動、電源断をする |

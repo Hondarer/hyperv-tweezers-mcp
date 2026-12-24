@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,7 +22,7 @@ import (
 const (
 	settleMs  = 600   // how long the screen must stay still
 	timeoutMs = 10000 // how long to wait for that
-	maxText   = 1000  // characters per vm_type call
+	maxText   = 500   // characters per vm_type call; with slow they take about half a minute
 	maxScroll = 50    // wheel steps per vm_mouse call
 )
 
@@ -69,12 +71,12 @@ func NewServer(d Deps) *mcp.Server {
 	input := &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "vm_type",
-		Description: "Type text into a VM as keystrokes. Printable ASCII only; use vm_key for Enter, Tab and other keys. Returns the screen after it stopped changing.",
+		Description: "Type text into a VM as keystrokes. Use vm_key for Enter, Tab and other keys. Returns the screen after it stopped changing, and how the text was sent.",
 		Annotations: input,
 	}, d.typeText)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "vm_key",
-		Description: `Press a key or combination in a VM, such as "enter", "alt+f4", "win+r" or "ctrl+alt+delete". Letters and digits mean the key at that place on a US keyboard: with a German layout in the guest, "ctrl+y" arrives as Ctrl+Z. Returns the screen after it stopped changing.`,
+		Description: `Press a key or combination in a VM, such as "enter", "alt+f4", "win+r", "ctrl+/" or "ctrl+alt+delete". Letters and digits mean the key at that place on a US keyboard: with a German layout in the guest, "ctrl+y" arrives as Ctrl+Z. Returns the screen after it stopped changing.`,
 		Annotations: input,
 	}, d.key)
 	mcp.AddTool(s, &mcp.Tool{
@@ -136,8 +138,9 @@ func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screens
 
 type typeIn struct {
 	VM     string `json:"vm" jsonschema:"VM name or ID"`
-	Text   string `json:"text" jsonschema:"printable ASCII text, up to 1000 characters"`
-	Layout string `json:"layout,omitempty" jsonschema:"us or jp: press the keys of this layout instead of sending characters; for Linux guests set the layout of the guest, default us; leave it out for Windows, except at a Windows PowerShell 5.1 prompt, which ignores characters"`
+	Text   string `json:"text" jsonschema:"text of up to 500 characters, without line breaks and tabs; characters that are not ASCII work only in Windows guests and without layout"`
+	Layout string `json:"layout,omitempty" jsonschema:"us or jp: press the keys of this layout instead of sending characters; for Linux guests set the layout of the guest, default us; leave it out for Windows, except in an open console window that ignores characters, such as Windows PowerShell 5.1"`
+	Slow   bool   `json:"slow,omitempty" jsonschema:"wait 50 ms after each character; set it for Notepad, and when the screen shows that characters were lost"`
 }
 
 func (d Deps) typeText(ctx context.Context, _ *mcp.CallToolRequest, in typeIn) (*mcp.CallToolResult, any, error) {
@@ -145,34 +148,42 @@ func (d Deps) typeText(ctx context.Context, _ *mcp.CallToolRequest, in typeIn) (
 	if invalid == nil && in.Layout != "" && in.Layout != "us" && in.Layout != "jp" {
 		invalid = errors.New("unknown layout; use us or jp, or leave it out")
 	}
-	req := worker.Request{Op: "type", Text: in.Text, Layout: in.Layout}
-	return d.input(ctx, "vm_type", in.VM, fmt.Sprintf("%d characters", len(in.Text)), req, invalid)
+	if invalid == nil && in.Layout != "" && strings.ContainsFunc(in.Text, func(r rune) bool { return r > unicode.MaxASCII }) {
+		invalid = errors.New("only ASCII text can be typed with a layout; leave layout out in a Windows guest")
+	}
+	req := worker.Request{Op: "type", Text: in.Text, Layout: in.Layout, Slow: in.Slow}
+	return d.input(ctx, "vm_type", in.VM, fmt.Sprintf("%d characters", utf8.RuneCountInString(in.Text)), req, invalid)
 }
 
+// checkText refuses what cannot be typed, and characters that nobody would see on the screen.
+// Whether the guest takes characters that are not ASCII is known only to the worker.
 func checkText(s string) error {
 	if s == "" {
 		return errors.New("text is empty")
 	}
-	if len(s) > maxText {
+	if utf8.RuneCountInString(s) > maxText {
 		return fmt.Errorf("text is longer than %d characters; split it", maxText)
 	}
-	for i := range len(s) {
-		if s[i] < 0x20 || s[i] > 0x7E {
+	n := 0
+	for _, r := range s {
+		n++
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			// Names the position only: the text may be a password.
-			return fmt.Errorf("byte %d of the text is not printable ASCII; Hyper-V cannot type it (use vm_key for Enter and Tab)", i)
+			return fmt.Errorf("character %d of the text is a control character or an invisible one; it cannot be typed (use vm_key for Enter and Tab)", n)
 		}
 	}
 	return nil
 }
 
 type keyIn struct {
-	VM  string `json:"vm" jsonschema:"VM name or ID"`
-	Key string `json:"key" jsonschema:"key with optional modifiers (ctrl, alt, shift, win) joined by +"`
+	VM     string `json:"vm" jsonschema:"VM name or ID"`
+	Key    string `json:"key" jsonschema:"key with optional modifiers (ctrl, alt, shift, win) joined by +; write a symbol that needs shift as shift and the key, such as ctrl+shift+/"`
+	Layout string `json:"layout,omitempty" jsonschema:"us or jp: the keyboard layout of the guest, which gives the place of a symbol key; needed for symbols other than - ; , . / and without effect on other keys"`
 }
 
 func (d Deps) key(ctx context.Context, _ *mcp.CallToolRequest, in keyIn) (*mcp.CallToolResult, any, error) {
-	combo, err := keys.Parse(in.Key)
-	req := worker.Request{Op: "keys", Modifiers: combo.Modifiers, Key: combo.Key}
+	combo, err := keys.Parse(in.Key, in.Layout)
+	req := worker.Request{Op: "keys", Modifiers: combo.Modifiers, Key: combo.Key, Scancode: combo.Scancode}
 	if combo.CtrlAltDel {
 		req = worker.Request{Op: "ctrl_alt_del"}
 	}
@@ -216,15 +227,27 @@ func (d Deps) input(ctx context.Context, tool, name, detail string, req worker.R
 		return nil, nil, err
 	}
 	req.VM = vm.ID
-	if _, err := d.Worker.Call(ctx, req); err != nil {
+	res, err := d.Worker.Call(ctx, req)
+	if err != nil {
 		return nil, nil, d.record(rec, err)
+	}
+	how := ""
+	switch res.Typed {
+	case "":
+	case "characters":
+		how = "; the text was sent as characters"
+	default:
+		how = fmt.Sprintf("; the text was sent as key presses of the %s layout", res.Typed)
 	}
 	r, err := d.screen(ctx, vm, true)
 	if err != nil {
 		// Without this the agent might repeat an input that already took effect.
 		return &mcp.CallToolResult{Content: []mcp.Content{
-			&mcp.TextContent{Text: "The input was sent, but the screen could not be read: " + err.Error()},
+			&mcp.TextContent{Text: "The input was sent, but the screen could not be read: " + err.Error() + how},
 		}}, nil, nil
+	}
+	if note, ok := r.Content[0].(*mcp.TextContent); ok {
+		note.Text += how
 	}
 	return r, nil, nil
 }
