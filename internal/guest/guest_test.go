@@ -60,24 +60,10 @@ func TestScript(t *testing.T) {
 		{`"a"; Write-Error "bad"; "b"`, "a\nb", "bad", false, nil},
 		{`"a"; throw "bad"`, "a", "bad", true, nil},
 		{`"a`, "", "ParseException", true, nil},
-		{`[Environment]::Exit(0)`, "", "", false, nil}, // an error, checked below
 	} {
 		t.Run(tt.script, func(t *testing.T) {
 			t.Parallel()
-			in, _ := json.Marshal(map[string]any{"vm": "00000000-0000-0000-0000-000000000001", "user": "u", "password": "p", "script": tt.script, "limit": 1000})
-			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
-			defer cancel()
-			out, err := runPowerShell(ctx, fake+strings.TrimPrefix(script, "\ufeff"), base64.StdEncoding.EncodeToString(in)+"\n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			r, err := decode(out)
-			if strings.Contains(tt.script, "Environment") {
-				if err == nil {
-					t.Errorf("a lost result was reported as success: %+v", r)
-				}
-				return
-			}
+			r, err := runWith(t, fake, tt.script)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,6 +78,31 @@ func TestScript(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A script can end the PowerShell process of the guest. The jobs of TestScript cannot stand in for that:
+// Windows PowerShell sometimes misses that the process of a job is gone, and the job stays "Running".
+func TestLostResult(t *testing.T) {
+	for name, fake := range map[string]string{
+		"nothing": "function Invoke-Command { }\n",
+		"error":   "function Invoke-Command { throw 'the session ended' }\n",
+	} {
+		if r, err := runWith(t, fake, "1"); err == nil || !strings.HasPrefix(err.Error(), "PowerShell Direct failed: ") {
+			t.Errorf("%s: %+v, %v", name, r, err)
+		}
+	}
+}
+
+// runWith runs the script of the host side with a function in place of Invoke-Command.
+func runWith(t *testing.T, fake, text string) (*Result, error) {
+	in, _ := json.Marshal(map[string]any{"vm": "00000000-0000-0000-0000-000000000001", "user": "u", "password": "p", "script": text, "limit": 1000})
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
+	defer cancel()
+	out, err := runPowerShell(ctx, fake+strings.TrimPrefix(script, "\ufeff"), base64.StdEncoding.EncodeToString(in)+"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decode(out)
 }
 
 const lockEnv = "TWEEZERS_TEST_LOCK"
