@@ -26,6 +26,9 @@ func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, er
 	switch req.Op {
 	case "list":
 		return &worker.Response{VMs: []worker.VM{{ID: labID, Name: "lab", State: "running"}, {ID: prodID, Name: "prod", State: "running"}}}, nil
+	case "checkpoints":
+		return &worker.Response{Checkpoints: []worker.Checkpoint{
+			{ID: "c-1", Name: "user's"}, {ID: "c-2", Name: "mine", Own: true}, {ID: "c-3", Name: "twin", Own: true}, {ID: "c-4", Name: "twin", Own: true}}}, nil
 	case "screen":
 		return &worker.Response{Screen: &worker.Screen{Width: 1, Height: 1, RGB565: []byte{0, 0}, Settled: true}}, nil
 	}
@@ -90,7 +93,7 @@ func TestInput(t *testing.T) {
 		{"vm_mouse", map[string]any{"vm": "lab", "x": 3, "y": 4, "action": "scroll", "scroll": -2}},
 	} {
 		res, text := call(t, cs, c.tool, c.args)
-		if res.IsError || len(res.Content) != 2 {
+		if _, ok := res.Content[len(res.Content)-1].(*mcp.ImageContent); res.IsError || len(res.Content) != 3 || !ok || res.StructuredContent != nil {
 			t.Errorf("%s: %s", c.tool, text)
 		}
 	}
@@ -166,7 +169,7 @@ func TestKeyLayout(t *testing.T) {
 		f := &fake{}
 		c.args["vm"] = "lab"
 		res, text := call(t, connect(t, Deps{Worker: f, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}}), "vm_key", c.args)
-		if res.IsError || text != "lab: 1x1 pixels" {
+		if res.IsError || text != "lab: 1x1 pixels"+`{"vm":"lab","sent":true,"width":1,"height":1,"settled":true}` {
 			t.Errorf("%v: %s", c.args, text)
 		}
 		c.want.Op, c.want.VM = "keys", labID
@@ -179,25 +182,93 @@ func TestKeyLayout(t *testing.T) {
 func TestType(t *testing.T) {
 	const image = "lab: 1x1 pixels; the text was sent as "
 	for _, c := range []struct {
-		args map[string]any
-		want worker.Request
-		text string
+		args        map[string]any
+		want        worker.Request
+		typed, text string
 	}{
-		{map[string]any{"text": "a"}, worker.Request{Text: "a"}, image + "characters"},
-		{map[string]any{"text": "日本語 €😀𠮷❤️"}, worker.Request{Text: "日本語 €😀𠮷❤️"}, image + "characters"},
-		{map[string]any{"text": strings.Repeat("😀", maxText), "slow": true}, worker.Request{Text: strings.Repeat("😀", maxText), Slow: true}, image + "characters"},
-		{map[string]any{"text": "a", "layout": "jp", "slow": true}, worker.Request{Text: "a", Layout: "jp", Slow: true}, image + "key presses of the jp layout"},
+		{map[string]any{"text": "a"}, worker.Request{Text: "a"}, "characters", image + "characters"},
+		{map[string]any{"text": "日本語 €😀𠮷❤️"}, worker.Request{Text: "日本語 €😀𠮷❤️"}, "characters", image + "characters"},
+		{map[string]any{"text": strings.Repeat("😀", maxText), "slow": true}, worker.Request{Text: strings.Repeat("😀", maxText), Slow: true}, "characters", image + "characters"},
+		{map[string]any{"text": "a", "layout": "jp", "slow": true}, worker.Request{Text: "a", Layout: "jp", Slow: true}, "jp", image + "key presses of the jp layout"},
 	} {
 		f := &fake{}
 		c.args["vm"] = "lab"
 		res, text := call(t, connect(t, Deps{Worker: f, Policy: policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true}}), "vm_type", c.args)
-		if res.IsError || text != c.text {
+		if res.IsError || text != c.text+`{"vm":"lab","sent":true,"typed":"`+c.typed+`","width":1,"height":1,"settled":true}` {
 			t.Errorf("%v: %s", c.args, text)
 		}
 		c.want.Op, c.want.VM = "type", labID
 		if got := f.inputs(); len(got) != 1 || !reflect.DeepEqual(got[0], c.want) {
 			t.Errorf("%v: sent %+v", c.args, got)
 		}
+	}
+}
+
+// The image and the JSON stand next to each other: a structured result would hide the image from some agents.
+func TestScreenshot(t *testing.T) {
+	cs := connect(t, Deps{Worker: &fake{}, Policy: policy.Policy{AllowVMs: []string{"lab"}}})
+	for wait, want := range map[bool]string{false: `{"vm":"lab","width":1,"height":1}`, true: `{"vm":"lab","width":1,"height":1,"settled":true}`} {
+		res, text := call(t, cs, "vm_screenshot", map[string]any{"vm": "lab", "wait": wait})
+		if res.IsError || res.StructuredContent != nil || len(res.Content) != 3 || text != "lab: 1x1 pixels"+want {
+			t.Errorf("wait %v: %s", wait, text)
+		}
+	}
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if fields := ScreenFields(tool.Name); fields != nil && (tool.OutputSchema != nil || !slices.Contains(fields, "screen_error")) {
+			t.Errorf("%s: %q, %v", tool.Name, fields, tool.OutputSchema)
+		}
+		open := slices.Contains([]string{"vm_type", "vm_key", "vm_mouse", "vm_exec"}, tool.Name)
+		if got := tool.Annotations.OpenWorldHint; got == nil || *got != open {
+			t.Errorf("%s: openWorldHint %v, want %v", tool.Name, got, open)
+		}
+	}
+}
+
+func TestHideDisabledTools(t *testing.T) {
+	const always = "tweezers_help vm_list vm_screenshot"
+	for name, c := range map[string]struct {
+		p    policy.Policy
+		want string
+	}{
+		"view only":      {policy.Policy{}, always},
+		"input":          {policy.Policy{AllowInput: true}, always + " vm_key vm_mouse vm_type"},
+		"scripts":        {policy.Policy{AllowExec: true}, always + " vm_exec vm_operation_cancel vm_operation_status"},
+		"power":          {policy.Policy{AllowPower: policy.Actions{Names: []string{"start", "shutdown"}}}, always + " vm_operation_status vm_power"},
+		"list":           {policy.Policy{AllowCheckpoint: policy.Actions{Names: []string{"list"}}}, always + " vm_checkpoint_list"},
+		"one checkpoint": {policy.Policy{AllowCheckpoint: policy.Actions{Names: []string{"apply"}}}, always + " vm_checkpoint_apply vm_operation_status"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.p.AllowVMs = []string{"lab"}
+			d := manageDeps(&manager{}, c.p)
+			d.HideDisabled = true
+			cs := connect(t, d)
+			list, err := cs.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, tool := range list.Tools {
+				names = append(names, tool.Name)
+			}
+			want := strings.Fields(c.want)
+			slices.Sort(want)
+			slices.Sort(names)
+			if !slices.Equal(names, want) {
+				t.Errorf("tools %q, want %q", names, want)
+			}
+			if name == "power" {
+				if res, text := call(t, cs, "vm_power", map[string]any{"vm": "lab", "action": "turn_off"}); !res.IsError || text != "action must be one of: start, shutdown" {
+					t.Errorf("turn_off: %s", text)
+				}
+			}
+			if _, text := call(t, cs, "tweezers_help", nil); !strings.Contains(text, "--hide-disabled-tools") {
+				t.Error("the help does not tell that tools are hidden")
+			}
+		})
 	}
 }
 

@@ -75,7 +75,7 @@ CodeBlock: Source layout
 
 Hyper-V is operated by the .NET program `tweezers-worker.exe`, which uses the management interface of Hyper-V (WMI) through `System.Management`.
 
-The two executables send each other one JSON object per line over standard input and output. The types in `internal/worker/protocol.go` and `worker/Protocol.cs` must match. After an incompatible change, raise the version in both `protocol.go` and `worker/Program.cs`.
+The two executables send each other one JSON object per line over standard input and output. Each request gets one response, but a slow operation sends lines such as `{"id":7,"progress":50}` before it. The types in `internal/worker/protocol.go` and `worker/Protocol.cs` must match. After an incompatible change, raise the version in both `protocol.go` and `worker/Program.cs`.
 
 ## Design rules
 
@@ -84,7 +84,9 @@ The two executables send each other one JSON object per line over standard input
 - **Keep secrets inside**: never write typed text, scripts or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either. `internal/tools/secret.go` lists the arguments that may hold a password, and `call` does not take them from the command line.
 - **Check the arguments before the SDK**: errors of the Go SDK quote the values that were passed and the names of unknown arguments. `internal/tools/args.go` compares the arguments with the input schema before the tool runs, returns an error without values and records it. `call` uses the same code.
 - **An elevated session writes no files**: programs that are not elevated can change the folder of the sessions. `call` writes the images, and the session deletes only images, with `os.Root`, which follows no links.
-- **List tools that are not permitted too**: the error of a call tells which option is needed.
+- **List tools that are not permitted too**: the error of a call tells which option is needed. They are left out only if the user adds `--hide-disabled-tools`.
+- **Answer within 50 seconds**: some agents give up after 60. A tool that can take longer does its work with `run` of `internal/tools/operations.go`, which returns a number and lets the work go on.
+- **No `structuredContent` for the tools that return the screen**: some agents drop the image when it is there. The JSON is a text in `content`.
 - **Do not delete what was there before**: only checkpoints with the mark of `tweezers` can be deleted.
 - **Write in English**: comments, tool descriptions, errors and the help are in English. `AGENTS.md` in the repository defines how to write documents.
 
@@ -92,7 +94,7 @@ The two executables send each other one JSON object per line over standard input
 
 1. If needed, add an operation to `worker/`, and change `internal/worker/protocol.go` and `worker/Protocol.cs`.
 2. Register the tool in `internal/tools/` with `addTool`, with its input type, description and annotations. Describe the arguments in the `jsonschema` tags, and pass choices and ranges to `addTool` (`oneOf`, `between` and others), using the constants of the code. Give no choices or ranges for arguments that may hold a secret: the connecting program might show an error that quotes the value.
-3. Check the permission and record the call with `admit`. If a new permission is needed, add an option to `internal/policy` and `cmd/tweezers/main.go`.
+3. Check the permission and record the call with `admit`. If a new permission is needed, add an option to `internal/policy` and `cmd/tweezers/main.go`. Tell in `offers` of `internal/tools/tools.go` which permission the tool needs.
 4. Add tests for a call that is not permitted, for wrong arguments and for a record that cannot be written.
 5. Add it to the table in `internal/tools/help/overview.md` and to the topics it belongs to.
 6. Change `docs/ja/tools.md`, `docs/ja/reference.md` and `README.md`, and reflect the change in the translation in the same commit.
@@ -123,15 +125,15 @@ Table: What the tests cover
 | Target | Content |
 | --- | --- |
 | `cmd/tweezers` | Output and exit codes of the command line; output of `register`; tool and option names in the documents |
-| `internal/tools` | Permissions, records and argument checks of the tools; the input schemas; the order of concurrent inputs; the help |
+| `internal/tools` | Permissions, records and argument checks of the tools; the input schemas; the order of concurrent inputs; numbers, results and stopping of long operations; progress notifications; the help |
 | `internal/session` | Starting and ending sessions, permissions of the folder, deleting images |
 | `internal/cli` | Permissions and audit log through a session, conversion of arguments, saving images, exit codes, no secrets in errors |
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
 | `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. Scripts run in another process on the host instead of a guest |
-| `internal/policy` | Comparing the names and IDs of VMs |
+| `internal/policy` | Comparing the names and IDs of VMs, permitting some of the actions |
 | `internal/vmlock` | Waiting for calls of the same process and of another one |
-| `internal/worker` | Communication with `tweezers-worker`, order of the requests, time limits, canceled calls, conversion of the screen |
+| `internal/worker` | Communication with `tweezers-worker`, progress lines, order of the requests, time limits, canceled calls, conversion of the screen |
 | `make worker-test` | WMI calls of the published `tweezers-worker.exe`, and finding the checkpoint that was created |
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.

@@ -35,6 +35,7 @@ Table: Tools
 | `vm_power` | Start, shut down, restart or turn off |
 | `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` | Work with checkpoints |
 | `vm_exec` | Run a PowerShell script in a Windows guest and return its output |
+| `vm_operation_status`, `vm_operation_cancel` | Get the result of an operation that takes longer than 50 seconds, or stop such a script |
 
 Input tools wait until the screen stops changing and return it. For the inputs and outputs, what has been verified and the limitations, see the [Tools Reference](docs/en/tools.md).
 
@@ -83,7 +84,7 @@ Table: Documentation
 An agent that can accept UAC prompts has administrator rights in the VM. Use VMs that may break or that you can restore.
 
 - Only VMs named with `--allow-vm` (name or ID, repeatable) can be used. A value in the form of an ID is never taken as a name. Without the option, no VM can be used.
-- By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools.
+- By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools. `--allow-power=start,shutdown` and `--allow-checkpoint=list,create` permit only some of the actions.
 - Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
 - `--audit-log FILE` records each tool call as JSON Lines. Typed text and scripts are not recorded, only their length.
 - Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
@@ -132,6 +133,7 @@ Table: ツール
 | `vm_power` | 起動、シャットダウン、再起動、電源断をする |
 | `vm_checkpoint_list`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete` | チェックポイントを扱う |
 | `vm_exec` | Windows ゲストの中で PowerShell のスクリプトを実行し、出力を返す |
+| `vm_operation_status`、`vm_operation_cancel` | 50 秒を超える処理の結果を受け取る。そのスクリプトを中止する |
 
 入力のツールは、画面の変化が止まるまで待ってから、その画面を返します。入出力、検証済みの範囲、制限は [ツール リファレンス](docs/ja/tools.md) を参照してください。
 
@@ -180,7 +182,7 @@ Table: ドキュメント
 UAC のプロンプトを承認できるエージェントは、VM の管理者権限を持つのと同じです。壊れてもよい VM か、元に戻せる VM で使ってください。
 
 - `--allow-vm` (名前か ID、複数指定可) で指定した VM だけを使えます。ID の形の値は、名前としては扱いません。指定しなければ、どの VM も使えません。
-- 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。
+- 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。`--allow-power=start,shutdown` や `--allow-checkpoint=list,create` のように、一部の操作だけを許可することもできます。
 - 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
 - `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列とスクリプトは記録せず、長さだけを残します。
 - ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。

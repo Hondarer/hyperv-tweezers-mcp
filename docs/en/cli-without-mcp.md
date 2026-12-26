@@ -118,7 +118,7 @@ Table: Forms of results
 
 | Result of the tool | Output |
 | --- | --- |
-| JSON | Printed on one line. With `--field KEY`, only that value is printed, a text without quotes, and nothing if there is no value |
+| JSON | Printed on one line |
 | Text | Printed as it is |
 | Image of the screen | Saved as a PNG file, and a line `image: PATH` is printed |
 
@@ -129,9 +129,26 @@ image: C:\Users\USER\AppData\Local\tweezers\sessions\default.images\0001.png
 
 CodeBlock: Example of the result of vm_screenshot
 
+With `--field KEY`, only that value of the result is printed, a text without quotes, and nothing if there is no value. It works for tools that return a text or an image too ([Form of the results](tools.md#form-of-the-results)). For an image, the file is saved as well, and the line `image: PATH` goes to standard error.
+
 Images are saved with consecutive numbers in the folder of the session, which only you can use, and are deleted when the session ends. With `--image FILE`, the image is saved to that file, which replaces an existing file and is not deleted at the end. If the agent cannot read files outside its working folder, have it save the image there with `--image`.
 
 The [exit code](reference.md#exit-codes) tells whether the call succeeded. Errors of tools are printed to standard error. For the outcome of a script of `vm_exec`, see `failed` and `exit_code` in the result.
+
+### Results of long operations
+
+An operation that takes longer than 50 seconds [returns a number and goes on](tools.md#long-operations). The JSON with the number is printed then, and the exit code is 3. Get the result with the number.
+
+```shell
+tweezers call vm_exec vm=my-test-vm script=@long.ps1 timeout_seconds=600 --field operation
+tweezers call vm_operation_status operation=7f3a91c2-12 wait=true --field stdout
+```
+
+CodeBlock: Example of getting the number and the result of a long operation
+
+- While the operation goes on, `vm_operation_status` ends with exit code 3 too. Repeat it until the exit code is 0 or 1.
+- If the value for `--field` is not there yet, nothing is printed to standard output, the JSON of the result is printed to standard error, and the exit code is 3. This tells it apart from an empty output.
+- The numbers and results are lost when the session ends. A running `vm_exec` is stopped.
 
 ## Handling secrets
 
@@ -159,6 +176,7 @@ Table: Symptoms and remedies
 | `is running already` | Use the running session, or end it with `tweezers session stop` |
 | `is not taken from the command line` | Pass `text` and `script` with `@FILE`, `@-` or `--json` |
 | `other users can use` | Set `TWEEZERS_SESSION_DIR` to a folder that only you can use |
+| The exit code is 3 | The operation goes on. [Get the result with its number](#results-of-long-operations) |
 | Characters in a result of `vm_exec` are garbled | Run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` in PowerShell before the call |
 
 For errors of the tools, see the [User Guide](user-guide.md#troubleshooting).
@@ -172,7 +190,9 @@ Table: Verified scope
 | Conversion and checks of arguments, output of results, saving and deleting images, exit codes | Verified | Automated tests |
 | Permission checks and audit log are the same as with MCP | Verified | Automated tests |
 | Starting a session, and ending it with Ctrl+C, by closing the terminal and with `session stop` | Verified | Runs on Windows 11 |
-| Operating VMs (all 12 tools, including `@FILE`, `@-`, `--json` and `--image`) | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2). Input was checked on the sign-in screen |
+| Operating VMs (all tools except `vm_operation_status` and `vm_operation_cancel`, including `@FILE`, `@-`, `--json` and `--image`) | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2). Input was checked on the sign-in screen |
+| Number of a `vm_exec` that takes longer than 50 seconds, exit code 3, result with `vm_operation_status`, `--field` of the tools that return an image | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2) |
+| `vm_operation_cancel` | Verified | Automated tests. On a real machine it was called through MCP ([Tools Reference](tools.md#verified-scope)) |
 | Using an elevated session from a shell that is not elevated | Verified | Same as above. Listing VMs, reading the screen, saving images, refusal of what is not permitted, and deletion of the images at the end |
 
 ## Limitations

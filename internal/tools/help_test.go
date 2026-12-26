@@ -24,7 +24,7 @@ func TestHelpTopics(t *testing.T) {
 	if len(files) != len(helpTopics) {
 		t.Errorf("%d files in help/ for %d topics", len(files), len(helpTopics))
 	}
-	cs := connect(t, Deps{Worker: &fake{}, Policy: policy.Policy{AllowVMs: []string{"secret-vm"}, AllowPower: true}})
+	cs := connect(t, Deps{Worker: &fake{}, Policy: policy.Policy{AllowVMs: []string{"secret-vm"}, AllowPower: policy.Actions{All: true}}})
 	list, err := cs.ListResources(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

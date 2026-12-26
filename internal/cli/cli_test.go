@@ -7,8 +7,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,8 +28,10 @@ const secret = "Pa55word"
 
 // host stands in for the worker and the guest, and keeps what reaches them.
 type host struct {
+	mu       sync.Mutex
 	requests []worker.Request
 	scripts  []string
+	release  chan struct{} // ends the script "slow"
 }
 
 func (h *host) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
@@ -41,10 +45,16 @@ func (h *host) Call(_ context.Context, req worker.Request) (*worker.Response, er
 	return &worker.Response{}, nil
 }
 
-func (h *host) exec(_ context.Context, _ worker.VM, script string, _ time.Duration) (*guest.Result, error) {
+func (h *host) exec(_ context.Context, _ worker.VM, script string, _ time.Duration, started func()) (*guest.Result, error) {
+	h.mu.Lock()
 	h.scripts = append(h.scripts, script)
-	if script == "fail" {
+	h.mu.Unlock()
+	switch script {
+	case "fail":
 		return nil, errors.New("the guest refused")
+	case "slow":
+		started()
+		<-h.release
 	}
 	return &guest.Result{Stdout: "<テスト>\n"}, nil
 }
@@ -65,9 +75,9 @@ func serve(t *testing.T, name string, p policy.Policy) (*host, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &host{}
+	h := &host{release: make(chan struct{})}
 	p.AllowVMs = []string{"lab"}
-	server := tools.NewServer(tools.Deps{Worker: h, Manage: h, Exec: h.exec, Policy: p, Audit: logger})
+	server := tools.NewServer(tools.Deps{Worker: h, Manage: h, Exec: h.exec, Policy: p, Audit: logger, AnswerWithin: time.Second})
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, ended := make(chan struct{}), make(chan error, 1)
 	go func() { ended <- session.Serve(ctx, session.State{Name: name}, server, func() { close(ready) }) }()
@@ -230,7 +240,7 @@ func TestPolicyAndAuditLog(t *testing.T) {
 }
 
 func TestResults(t *testing.T) {
-	serve(t, "default", policy.Policy{AllowInput: true, AllowExec: true})
+	serve(t, "default", policy.Policy{AllowInput: true, AllowExec: true, AllowPower: policy.Actions{Names: []string{"start"}}})
 	images := filepath.Join(os.Getenv(session.EnvDir), "default.images")
 	own := filepath.Join(t.TempDir(), "own.png")
 	if err := os.WriteFile(own, []byte("an older image that is longer than the new one ..............................................."), 0o600); err != nil {
@@ -242,15 +252,22 @@ func TestResults(t *testing.T) {
 		errOut string
 		args   []string
 	}{
-		{0, `{"hidden":1,"permitted":["input","exec"],"vms":[{"id":"id-1","name":"lab","state":"running"}]}` + "\n", "", []string{"vm_list"}},
+		{0, `{"hidden":1,"permitted":{"checkpoint":[],"exec":true,"input":true,"power":["start"]},"vms":[{"id":"id-1","name":"lab","state":"running"}]}` + "\n", "", []string{"vm_list"}},
 		{0, "1\n", "", []string{"vm_list", "--field", "hidden"}},
-		{0, `["input","exec"]` + "\n", "", []string{"vm_list", "--field=permitted"}},
+		{0, `{"checkpoint":[],"exec":true,"input":true,"power":["start"]}` + "\n", "", []string{"vm_list", "--field=permitted"}},
 		{0, "<テスト>\n", "", []string{"vm_exec", "vm=lab", "script=@-", "timeout_seconds=5", "--field", "stdout"}},
 		{0, "", "", []string{"vm_exec", "vm=lab", "script=@-", "--field", "stderr"}},
-		{0, `{"failed":false,"stdout":"<テスト>\n"}` + "\n", "", []string{"vm_exec", "vm=lab", "script=@-"}},
+		{0, `{"failed":false,"state":"done","stdout":"<テスト>\n"}` + "\n", "", []string{"vm_exec", "vm=lab", "script=@-"}},
 		{0, "lab: 1x1 pixels\nimage: " + filepath.Join(images, "0001.png") + "\n", "", []string{"vm_screenshot", "vm=lab", "wait=true"}},
 		{0, "lab: 1x1 pixels\nimage: " + filepath.Join(images, "0002.png") + "\n", "", []string{"vm_mouse", "vm=lab", "action=click", "x=0", "y=0"}},
 		{0, "lab: 1x1 pixels\nimage: " + own + "\n", "", []string{"vm_key", "vm=lab", "key=enter", "--image", own}},
+		{0, "true\n", "image: " + filepath.Join(images, "0003.png"), []string{"vm_mouse", "vm=lab", "action=click", "x=0", "y=0", "--field", "settled"}},
+		{0, "1\n", "image: " + own, []string{"vm_screenshot", "vm=lab", "--field", "width", "--image", own}},
+		{0, "", "image: ", []string{"vm_screenshot", "vm=lab", "--field", "settled"}},
+		{0, "The VM is running; the guest may still be starting.\n", "", []string{"vm_power", "vm=lab", "action=start"}},
+		{0, "done\n", "", []string{"vm_power", "vm=lab", "action=start", "--field", "state"}},
+		{0, "", "", []string{"vm_power", "vm=lab", "action=start", "--field", "operation"}},
+		{2, "", "no such value", []string{"vm_power", "vm=lab", "action=start", "--field", "stdout"}},
 		{2, "", "timeout_seconds must be an integer from 1 to 600", []string{"vm_exec", "vm=lab", "script=@-", "timeout_seconds=0"}},
 		{2, "", "timeout_seconds must be an integer from 1 to 600", []string{"vm_exec", "vm=lab", "script=@-", "timeout_seconds=601"}},
 		{0, "<テスト>\n", "", []string{"vm_exec", "vm=lab", "script=@-", "timeout_seconds=600", "--field", "stdout"}},
@@ -278,6 +295,49 @@ func TestResults(t *testing.T) {
 	}
 }
 
+// An operation that goes on is told apart from one that returned nothing.
+func TestUnfinishedOperation(t *testing.T) {
+	h, _ := serve(t, "default", policy.Policy{AllowExec: true})
+	type result struct {
+		code        int
+		out, errOut string
+	}
+	results := make([]result, 3)
+	var wg sync.WaitGroup
+	for i, field := range []string{"", "operation", "stdout"} {
+		wg.Go(func() {
+			args := []string{"call", "vm_exec", "vm=lab", "script=@-"}
+			if field != "" {
+				args = append(args, "--field", field)
+			}
+			code, out, errOut := tweezers("slow", args...)
+			results[i] = result{code, out, errOut}
+		})
+	}
+	wg.Wait()
+	var number struct{ Operation, State string }
+	if r := results[0]; r.code != ExitUnfinished || r.errOut != "" || json.Unmarshal([]byte(r.out), &number) != nil || number.State != "running" || number.Operation == "" {
+		t.Errorf("no field: %+v", r)
+	}
+	if r := results[1]; r.code != ExitUnfinished || r.errOut != "" || !regexp.MustCompile(`^[0-9a-f]{8}-[0-9]+\n$`).MatchString(r.out) {
+		t.Errorf("operation: %+v", r)
+	}
+	if r := results[2]; r.code != ExitUnfinished || r.out != "" || json.Unmarshal([]byte(r.errOut), &number) != nil || number.Operation == "" {
+		t.Errorf("stdout: %+v", r)
+	}
+	id := "operation=" + strings.TrimSpace(results[1].out)
+	if code, out, errOut := tweezers("", "call", "vm_operation_status", id, "--field", "state"); code != ExitUnfinished || out != "running\n" || errOut != "" {
+		t.Errorf("status: exit code %d, %q, %q", code, out, errOut)
+	}
+	close(h.release)
+	if code, out, errOut := tweezers("", "call", "vm_operation_status", id, "wait=true", "--field", "stdout"); code != 0 || out != "<テスト>\n" || errOut != "" {
+		t.Errorf("finished: exit code %d, %q, %q", code, out, errOut)
+	}
+	if code, _, errOut := tweezers("", "call", "vm_operation_cancel", id); code != ExitFailure || !strings.Contains(errOut, "has ended already") {
+		t.Errorf("cancel: exit code %d, %q", code, errOut)
+	}
+}
+
 // Every tool can be called from the shell.
 func TestEveryToolHasTypesOfTheCommandLine(t *testing.T) {
 	serve(t, "default", policy.Policy{})
@@ -288,7 +348,7 @@ func TestEveryToolHasTypesOfTheCommandLine(t *testing.T) {
 			Properties map[string]struct{ Type any }
 		}
 	}
-	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) < 12 {
+	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) < 14 {
 		t.Fatalf("%v: %d tools", err, len(list))
 	}
 	for _, tool := range list {

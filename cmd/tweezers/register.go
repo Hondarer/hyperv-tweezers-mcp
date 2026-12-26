@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
 )
 
 const registerSynopsis = `usage: tweezers register --agent AGENT [--name NAME] [options]
@@ -99,17 +101,23 @@ func (o options) args() ([]string, error) {
 		argv = append(argv, "--allow-vm", vm)
 	}
 	for _, f := range []struct {
-		name string
-		on   bool
+		name    string
+		on      bool
+		actions []string
 	}{
-		{"--allow-input", o.policy.AllowInput},
-		{"--allow-power", o.policy.AllowPower},
-		{"--allow-checkpoint", o.policy.AllowCheckpoint},
-		{"--allow-exec", o.policy.AllowExec},
+		{"--allow-input", o.policy.AllowInput, nil},
+		{"--allow-power", o.policy.AllowPower.All, o.policy.AllowPower.Of(policy.PowerActions)},
+		{"--allow-checkpoint", o.policy.AllowCheckpoint.All, o.policy.AllowCheckpoint.Of(policy.CheckpointActions)},
+		{"--allow-exec", o.policy.AllowExec, nil},
 	} {
 		if f.on {
 			argv = append(argv, f.name)
+		} else if len(f.actions) != 0 {
+			argv = append(argv, f.name+"="+strings.Join(f.actions, ","))
 		}
+	}
+	if o.hide {
+		argv = append(argv, "--hide-disabled-tools")
 	}
 	for _, f := range []struct{ name, path string }{{"--audit-log", o.auditLog}, {"--worker", o.worker}} {
 		if f.path == "" {

@@ -21,7 +21,7 @@ import (
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
-var everything = policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true, AllowPower: true, AllowCheckpoint: true, AllowExec: true}
+var everything = policy.Policy{AllowVMs: []string{"lab"}, AllowInput: true, AllowPower: policy.Actions{All: true}, AllowCheckpoint: policy.Actions{All: true}, AllowExec: true}
 
 // logged returns an audit log and a function that reads the records written so far.
 func logged(t *testing.T) (*audit.Logger, func() []audit.Record) {
@@ -105,7 +105,7 @@ func TestInvalidArguments(t *testing.T) {
 // What only the SDK finds is refused without its error, which quotes the value.
 func TestErrorOfTheSDK(t *testing.T) {
 	l, records := logged(t)
-	s := &server{mcp.NewServer(&mcp.Implementation{Name: "test"}, nil), map[string]*jsonschema.Schema{}}
+	s := &server{mcp.NewServer(&mcp.Implementation{Name: "test"}, nil), Deps{}.offers, map[string]*jsonschema.Schema{}}
 	addTool(s, &mcp.Tool{Name: "tool"}, func(context.Context, *mcp.CallToolRequest, screenshotIn) (*mcp.CallToolResult, any, error) {
 		return nil, nil, errors.New("an error of the tool stays")
 	})
@@ -134,7 +134,7 @@ func TestErrorOfTheSDK(t *testing.T) {
 func TestTimeout(t *testing.T) {
 	var got time.Duration
 	d := manageDeps(&manager{}, everything)
-	d.Exec = func(_ context.Context, _ worker.VM, _ string, timeout time.Duration) (*guest.Result, error) {
+	d.Exec = func(_ context.Context, _ worker.VM, _ string, timeout time.Duration, _ func()) (*guest.Result, error) {
 		got = timeout
 		return &guest.Result{}, nil
 	}
@@ -219,6 +219,7 @@ func (f *failing) Call(ctx context.Context, req worker.Request) (*worker.Respons
 
 func TestFailuresAreRecorded(t *testing.T) {
 	const unread = "the input was sent, but the screen could not be read: the VM is not running"
+	const unreadJSON = `{"vm":"lab","sent":true,"screen_error":"the VM is not running"}`
 	for _, c := range []struct {
 		op, tool string
 		args     map[string]any
@@ -232,7 +233,7 @@ func TestFailuresAreRecorded(t *testing.T) {
 		l, records := logged(t)
 		cs := connect(t, Deps{Worker: &failing{op: c.op}, Audit: l, Policy: everything})
 		res, text := call(t, cs, c.tool, c.args)
-		if res.IsError != c.isError || !strings.EqualFold(text, c.want) {
+		if res.IsError != c.isError || !strings.EqualFold(strings.TrimSuffix(text, unreadJSON), c.want) || strings.HasSuffix(text, unreadJSON) == res.IsError {
 			t.Errorf("%s: error %v: %s", c.tool, res.IsError, text)
 		}
 		call(t, cs, "vm_list", nil)

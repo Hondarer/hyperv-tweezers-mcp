@@ -33,6 +33,8 @@ internal sealed class Request
 internal sealed class Response
 {
     public long Id { get; set; }
+    /// <summary>Percentage of the work that is done. A line with it comes before the response and holds nothing else.</summary>
+    public int? Progress { get; set; }
     public string? Error { get; set; }
     public Hello? Hello { get; set; }
     public List<VmInfo>? Vms { get; set; }

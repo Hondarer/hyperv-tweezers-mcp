@@ -55,6 +55,12 @@ func TestCommandLine(t *testing.T) {
 		{"--allow-vm lab", 2, "tweezers: --mcp is required"},
 		{"--mcp lab", 2, `tweezers: unexpected argument "lab"`},
 		{"--mcp --allow-vm", 2, "tweezers: flag needs an argument: -allow-vm"},
+		{"--mcp --allow-power=start,bogus", 2, `tweezers: invalid value "start,bogus" for -allow-power: unknown action; use one or more of start,shutdown,restart,turn_off,`},
+		{"--mcp --allow-power=", 2, `tweezers: invalid value "" for -allow-power: unknown action`},
+		{"--mcp --allow-power=false", 2, `tweezers: invalid value "false" for -allow-power: unknown action`},
+		{"--mcp --allow-power start", 2, `tweezers: unexpected argument "start"`},
+		{"--mcp --allow-checkpoint=start", 2, `tweezers: invalid value "start" for -allow-checkpoint: unknown action; use one or more of list,create,apply,delete,`},
+		{"session start --allow-power=bogus", 2, "tweezers session: invalid value"},
 		{"call", 2, "tweezers call: the name of the tool"},
 		{"call vm_list --bogus", 2, "tweezers call: an option is unknown"},
 		{"tools --bogus", 2, "tweezers tools: an option is unknown"},
@@ -109,8 +115,8 @@ func TestDescribe(t *testing.T) {
 		want  []string
 	}{
 		{session.State{Name: "a"}, []string{`Session "a" is running`, "no VM can be used without --allow-vm", "view the screen\n", "audit log:  none"}},
-		{session.State{AllowedVMs: []string{"x", "y"}, Permitted: []policy.Permission{policy.Input, policy.Exec}, AuditLog: `C:\a.jsonl`, Elevated: true},
-			[]string{"x, y\n", "view the screen, input, exec\n", `C:\a.jsonl`, "without elevation"}},
+		{session.State{AllowedVMs: []string{"x", "y"}, Permitted: policy.Policy{AllowInput: true, AllowExec: true, AllowPower: policy.Actions{Names: []string{"turn_off", "start"}}}.Permitted(), AuditLog: `C:\a.jsonl`, Elevated: true},
+			[]string{"x, y\n", "view the screen, input, power (start, turn_off), exec\n", `C:\a.jsonl`, "without elevation"}},
 	} {
 		var b bytes.Buffer
 		describe(&b, c.state)

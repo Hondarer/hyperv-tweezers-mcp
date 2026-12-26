@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-26 18:18:51 JST
+最終更新日時: 2026-12-26 19:31:02 JST
 最終更新エージェント: claude code / セッション ID: df56df41-802d-4112-bb30-6d51568a626b
 稼働 OS: Windows
 上流文書: `261226-advisory-adoption-overview.md`、`261226-advisory-adoption-discussion.md` (削除あり)
@@ -30,9 +30,9 @@
 | [LADR-012](#ladr-012-許可の書き方) | 許可の書き方 | 2026-12-26 | [Q-019](261226-advisory-adoption-discussion.md#q-019-許可の細分化) |
 | [LADR-013](#ladr-013-画面の待機と領域ドラッグ) | 画面の待機と領域、ドラッグ | 2026-12-26 | [Q-020](261226-advisory-adoption-discussion.md#q-020-画面の変化の待機)、[Q-021](261226-advisory-adoption-discussion.md#q-021-マウスのドラッグ)、[Q-029](261226-advisory-adoption-discussion.md#q-029-画面の部分取得と縮小) |
 | [LADR-014](#ladr-014-iso電源構成ネットワーク) | ISO、電源、構成、ネットワーク | 2026-12-26 | [Q-022](261226-advisory-adoption-discussion.md#q-022-iso-の接続)、[Q-023](261226-advisory-adoption-discussion.md#q-023-電源操作の追加)、[Q-025](261226-advisory-adoption-discussion.md#q-025-cpu-とメモリの変更)、[Q-026](261226-advisory-adoption-discussion.md#q-026-ネットワークの接続と切断) |
-| [LADR-015](#ladr-015-長い処理の照会) | 長い処理の照会 | 2026-12-26 | [Q-024](261226-advisory-adoption-discussion.md#q-024-長い処理の状態の照会)、[Q-047](261226-advisory-adoption-discussion.md#q-047-長い処理の返し方) |
+| [LADR-015](#ladr-015-長い処理の照会) | 長い処理の照会 | 2026-12-26 | [Q-024](261226-advisory-adoption-discussion.md#q-024-長い処理の状態の照会)、[Q-047](261226-advisory-adoption-discussion.md#q-047-長い処理の返し方)、[Q-051](261226-advisory-adoption-discussion.md#q-051-シェルでの長い処理の待ち方)、[Q-052](261226-advisory-adoption-discussion.md#q-052-番号を返した後の-vm_exec-の中止) |
 | [LADR-016](#ladr-016-linux-ゲストでのコマンド実行) | Linux ゲストでのコマンド実行 | 2026-12-26 | [Q-030](261226-advisory-adoption-discussion.md#q-030-linux-ゲストでのコマンド実行)、[Q-049](261226-advisory-adoption-discussion.md#q-049-linux-ゲストへの-ssh-の経路) |
-| [LADR-017](#ladr-017-入力スキーマ結果ツールの一覧注釈) | 入力スキーマ、結果、ツールの一覧、注釈 | 2026-12-26 | [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約)、[Q-033](261226-advisory-adoption-discussion.md#q-033-構造化した結果)、[Q-034](261226-advisory-adoption-discussion.md#q-034-使えないツールの非表示)、[Q-035](261226-advisory-adoption-discussion.md#q-035-openworldhint-の見直し) |
+| [LADR-017](#ladr-017-入力スキーマ結果ツールの一覧注釈) | 入力スキーマ、結果、ツールの一覧、注釈 | 2026-12-26 | [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約)、[Q-033](261226-advisory-adoption-discussion.md#q-033-構造化した結果)、[Q-034](261226-advisory-adoption-discussion.md#q-034-使えないツールの非表示)、[Q-035](261226-advisory-adoption-discussion.md#q-035-openworldhint-の見直し)、[Q-050](261226-advisory-adoption-discussion.md#q-050-画像を返すツールの-json-の置き場所) |
 | [LADR-018](#ladr-018-vm-の作成) | VM の作成 | 2026-12-26 | [Q-038](261226-advisory-adoption-discussion.md#q-038-vm-の作成と削除の範囲)、[Q-039](261226-advisory-adoption-discussion.md#q-039-作成した-vm-の所有の記録)、[Q-040](261226-advisory-adoption-discussion.md#q-040-作成した-vm-に許す操作)、[Q-042](261226-advisory-adoption-discussion.md#q-042-作成した-vm-のゲストのアカウント)、[Q-041](261226-advisory-adoption-discussion.md#q-041-作成した-vm-のディスクの削除)、[Q-045](261226-advisory-adoption-discussion.md#q-045-昇格時の-vm-の作成と削除)、[Q-046](261226-advisory-adoption-discussion.md#q-046-作成した-vm-の片付けの時点) |
 | [LADR-019](#ladr-019-対象外とする機能) | 対象外とする機能 | 2026-12-26 | [Q-027](261226-advisory-adoption-discussion.md#q-027-vm-の複製)、[Q-028](261226-advisory-adoption-discussion.md#q-028-vm-のエクスポートとインポート)、[Q-031](261226-advisory-adoption-discussion.md#q-031-リモート-ホストの管理)、[Q-043](261226-advisory-adoption-discussion.md#q-043-一次報告が保留とした機能) |
 | [LADR-020](#ladr-020-診断) | 診断 | 2026-12-26 | [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド)、[Q-048](261226-advisory-adoption-discussion.md#q-048-mcp-の診断ツールが返す範囲) |
@@ -417,6 +417,8 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 
 - 独自の `vm_operation_status` を実装します。
 - 50 秒までは待って結果を返し、超えたら番号を返して処理を続けます。
+- `tweezers call` も、同じく 50 秒で番号を返して終わります。
+- `vm_operation_cancel` を実装します。中止できるのは `vm_exec` だけです。
 
 ### 経緯
 
@@ -424,6 +426,8 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 | --- | --- | --- | --- | --- |
 | 2026-12-26 17:48 | [Q-024](261226-advisory-adoption-discussion.md#q-024-長い処理の状態の照会) | B: 独自の `vm_operation_status` を実装する | なし | 新規に決定 |
 | 2026-12-26 18:15 | [Q-047](261226-advisory-adoption-discussion.md#q-047-長い処理の返し方) | A: 50 秒までは待って結果を返し、超えたら番号を返して処理を続ける | なし | 決定を補足 |
+| 2026-12-26 19:29 | [Q-051](261226-advisory-adoption-discussion.md#q-051-シェルでの長い処理の待ち方) | B: MCP と同じく、50 秒で番号を返して終わる | なし | 決定を補足 |
+| 2026-12-26 19:29 | [Q-052](261226-advisory-adoption-discussion.md#q-052-番号を返した後の-vm_exec-の中止) | A: `vm_operation_cancel` を加える。`vm_exec` だけを中止でき、ほかの処理にはエラーを返す | なし | 決定を補足 |
 
 ## LADR-016 Linux ゲストでのコマンド実行
 
@@ -464,11 +468,13 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 
 - SDK は、定義に合わない引数の値をエラーに引用します。追加のテストで確かめました。
 - 画像の結果に JSON を加えると、今の `tweezers call` は画像を保存しません。
+- Codex は、`structuredContent` がある結果の画像を、既定ではモデルに渡しません。公開コードで確かめました。
 
 ### 決定
 
 - 入力スキーマに制約を書き加えます。SDK のエラーは値のない文に置き換え、断った呼び出しも操作ログに残します。
-- 結果に JSON を加えます。`tweezers call` の表示と画像の保存は、今のまま保ちます。
+- 結果に JSON を加えます。画像を返すツールは、`structuredContent` を使わず、JSON を文の 1 つとして画像と並べます。画像を返さないツールは、`structuredContent` に入れます。
+- `tweezers call` の表示と画像の保存は、今のまま保ちます。`--field` で JSON の値を取り出せるようにします。
 - `--hide-disabled-tools` を加えます。既定では、すべてのツールを載せます。
 - `vm_exec`、`vm_type`、`vm_key`、`vm_mouse` の `openWorldHint` を `true` にします。
 
@@ -480,6 +486,7 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 | 2026-12-26 17:48 | [Q-033](261226-advisory-adoption-discussion.md#q-033-構造化した結果) | A: JSON を加える。`tweezers call` は、今の表示と画像の保存を保ち、`--field` で JSON の値を取り出せるようにする | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-034](261226-advisory-adoption-discussion.md#q-034-使えないツールの非表示) | A: `--hide-disabled-tools` を加える。既定は今のまま、すべて載せる | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-035](261226-advisory-adoption-discussion.md#q-035-openworldhint-の見直し) | A: `vm_exec`、`vm_type`、`vm_key`、`vm_mouse` を `true` にする | なし | 新規に決定 |
+| 2026-12-26 19:29 | [Q-050](261226-advisory-adoption-discussion.md#q-050-画像を返すツールの-json-の置き場所) | A: `structuredContent` を使わず、JSON を文の 1 つとして画像と並べる。`tweezers call` は今の表示を保ち、`--field` でその値を取り出せるようにする | なし | 画像を返すツールについて、Q-033 の決定を変更 |
 
 ## LADR-018 VM の作成
 

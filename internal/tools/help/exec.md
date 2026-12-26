@@ -26,6 +26,7 @@ tweezers credential set VM
 
 | Field | Meaning |
 | --- | --- |
+| `state` | `done` if the script ended; `running` or `waiting` if it goes on (see below). The other fields are there only with `done`. |
 | `stdout` | Output of the script |
 | `stderr` | Error records, and standard error of programs |
 | `failed` | `true` if the script stopped early, for example with a terminating error; `false` if it ended with `exit` |
@@ -36,9 +37,15 @@ tweezers credential set VM
 
 The script runs to its end even if its output is over the limit. If the output is cut, narrow it in the script (`Select-Object -First`, `-Tail`) or write it to a file in the guest and read it in parts.
 
+## Scripts that take longer than 50 seconds
+
+The call answers after 50 seconds at the latest. If the script is not finished by then, it goes on, and the result holds its number in `operation`. Call `vm_operation_status` with it and `wait` set to `true` until `state` is `done`: that result holds the output. Do not run the script again meanwhile.
+
+`vm_operation_cancel` stops the script. Its output is lost, and programs that it started may still run. A script that still waits for its turn does not start.
+
 ## Time limit
 
-Set `timeout_seconds` for scripts that take longer than the default. Leave it out to use the default; 0 is an error. When the limit is reached, the session is closed and the output is lost, but programs that the script started may still run. For longer work, start it in the background in the guest, for example with a scheduled task, let it write to a file, and read that file with later calls.
+Set `timeout_seconds` for scripts that take longer than the default, also when you get the result with `vm_operation_status`. Leave it out to use the default; 0 is an error. When the limit is reached, the session is closed and the output is lost, but programs that the script started may still run. For longer work, start it in the background in the guest, for example with a scheduled task, let it write to a file, and read that file with later calls.
 
 ## Encoding
 

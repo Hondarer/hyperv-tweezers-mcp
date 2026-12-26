@@ -86,18 +86,36 @@ func (d Deps) settings() string {
 		fmt.Fprintf(&sb, "| %s | %s |\n", item, fmt.Sprintf(format, a...))
 	}
 	row("Version", "%s", version.Version)
-	for _, p := range policy.Permissions {
-		state := "permitted"
-		if d.Policy.Check(p) != nil {
-			state = "not permitted"
+	p := d.Policy.Permitted()
+	for _, o := range []struct {
+		name             string
+		all              bool
+		permitted, known []string
+	}{
+		{"input", p.Input, nil, nil},
+		{"power", false, p.Power, policy.PowerActions},
+		{"checkpoint", false, p.Checkpoint, policy.CheckpointActions},
+		{"exec", p.Exec, nil, nil},
+	} {
+		state := "not permitted"
+		if o.all || len(o.known) != 0 && len(o.permitted) == len(o.known) {
+			state = "permitted"
+		} else if len(o.permitted) != 0 {
+			state = "only " + strings.Join(o.permitted, ", ")
 		}
-		row(fmt.Sprintf("`--allow-%s`", p), "%s", state)
+		row(fmt.Sprintf("`--allow-%s`", o.name), "%s", state)
+	}
+	if d.HideDisabled {
+		row("Tools that are not permitted", "not in the list of tools (`--hide-disabled-tools`)")
 	}
 	row("Allowed VMs", "call `vm_list`")
 	row("Text per `vm_type` call", "%d characters", maxText)
 	row("Wheel steps per `vm_mouse` call", "%d", maxScroll)
 	row("Wait for a still screen", "up to %d seconds", timeoutMs/1000)
-	row("Wait for a power or checkpoint operation", "up to %d seconds", manageTimeoutMs/1000)
+	row("Answer of a call of `vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` or `vm_exec`", "within %d seconds, with a number for `vm_operation_status` if the operation goes on", int(answerWithin.Seconds()))
+	row("Results for `vm_operation_status`", "kept for %d minutes, the newest %d", int(keepResults.Minutes()), maxResults)
+	row("Operations that go on at the same time", "%d", maxUnfinished)
+	row("Power or checkpoint operation", "up to %d seconds", manageTimeoutMs/1000)
 	row("Name of a checkpoint", "%d characters", maxName)
 	row("Script of `vm_exec`", "%d bytes", maxScript)
 	row("Time limit of `vm_exec`", "%d seconds by default, up to %d", defaultExecSeconds, maxExecSeconds)

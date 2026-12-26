@@ -70,6 +70,10 @@ Table: Permissions
 | Create, apply and delete checkpoints | `--allow-checkpoint` | Applying one loses the current state of the VM. It needs `--allow-power` too, to stop the VM first. |
 | Run PowerShell in a Windows guest | `--allow-exec` | Scripts run with the rights of the stored account. |
 
+`--allow-power` and `--allow-checkpoint` can permit only some of the actions, for example `--allow-power=start,shutdown` and `--allow-checkpoint=list,create`. The actions are `start`, `shutdown`, `restart` and `turn_off`, and `list`, `create`, `apply` and `delete`. Propose this when the purpose does not need the others. Without a value, the option permits all.
+
+Offer `--hide-disabled-tools` if the agent should not see tools that it cannot use. It then no longer learns from an error which option is missing.
+
 Offer `--audit-log FILE` to record the tool calls. Its folder must exist.
 
 ### Store the account
@@ -100,7 +104,7 @@ If the agent cannot register MCP servers but can run shell commands, use the ski
 
 The agent loads a new server when it starts, so the user may have to start it again. Then:
 
-1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others.
+1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others: `input` and `exec` are true or false, `power` and `checkpoint` list the actions.
 2. If the VM is running, call `vm_screenshot` once.
 3. Read `tweezers_help` before operating the VM.
 
@@ -116,6 +120,6 @@ Table: Failures
 | `the worker was not found` | Put both executables in the same folder. |
 | `the protocol versions differ` | Take both executables from the same release. |
 | `does not exist or is not allowed` | Compare the name in the registration with `Get-VM`. |
-| `this is disabled` | The option in the message is missing. Ask the user before adding it. |
+| `is not permitted` | The option in the message is missing. Ask the user before adding it. |
 
 For more, see [Troubleshooting](../../../docs/en/user-guide.md#troubleshooting) and the [Operations Guide](../../../docs/en/operations.md).

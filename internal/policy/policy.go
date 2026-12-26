@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
@@ -16,10 +17,10 @@ type Policy struct {
 	AllowVMs []string
 	// AllowInput permits keyboard and mouse input.
 	AllowInput bool
-	// AllowPower permits starting and stopping VMs.
-	AllowPower bool
-	// AllowCheckpoint permits listing, creating, applying and deleting checkpoints.
-	AllowCheckpoint bool
+	// AllowPower permits starting and stopping VMs, with the PowerActions that it holds.
+	AllowPower Actions
+	// AllowCheckpoint permits the CheckpointActions that it holds.
+	AllowCheckpoint Actions
 	// AllowExec permits running PowerShell in the guest.
 	AllowExec bool
 }
@@ -45,25 +46,88 @@ func Means(nameOrID string, vm worker.VM) bool {
 	return strings.EqualFold(nameOrID, vm.Name)
 }
 
-// Permission is something that the user permits for all allowed VMs with an option of the same name.
-type Permission string
-
-const (
-	Input      Permission = "input"
-	Power      Permission = "power"
-	Checkpoint Permission = "checkpoint"
-	Exec       Permission = "exec"
+// The actions that the options --allow-power and --allow-checkpoint take, in display order.
+var (
+	PowerActions      = []string{"start", "shutdown", "restart", "turn_off"}
+	CheckpointActions = []string{"list", "create", "apply", "delete"}
 )
 
-// Permissions lists every permission in display order.
-var Permissions = []Permission{Input, Power, Checkpoint, Exec}
+// Actions are the permitted actions of one option. The zero value permits none.
+type Actions struct {
+	// All permits every action, also those that a later version adds.
+	All bool
+	// Names holds the actions that the user chose.
+	Names []string
+}
+
+// Add adds the comma-separated names in value. Each must be one of known.
+func (a *Actions) Add(value string, known []string) error {
+	names := strings.Split(value, ",")
+	for _, name := range names {
+		if !slices.Contains(known, name) {
+			return fmt.Errorf("unknown action; use one or more of %s, separated by commas, or leave the value out for all", strings.Join(known, ","))
+		}
+	}
+	a.Names = append(a.Names, names...)
+	return nil
+}
+
+// Of returns the permitted ones of known.
+func (a Actions) Of(known []string) []string {
+	permitted := []string{}
+	for _, name := range known {
+		if a.All || slices.Contains(a.Names, name) {
+			permitted = append(permitted, name)
+		}
+	}
+	return permitted
+}
+
+// Permission is something that the user permits for all allowed VMs with an option, and with an action of it if the
+// option has any.
+type Permission struct{ option, action string }
+
+var (
+	Input = Permission{option: "input"}
+	Exec  = Permission{option: "exec"}
+)
+
+// Power returns the permission for one of PowerActions.
+func Power(action string) Permission { return Permission{"power", action} }
+
+// Checkpoint returns the permission for one of CheckpointActions.
+func Checkpoint(action string) Permission { return Permission{"checkpoint", action} }
 
 // Check returns an error when need is not permitted.
 func (p Policy) Check(need Permission) error {
-	if map[Permission]bool{Input: p.AllowInput, Power: p.AllowPower, Checkpoint: p.AllowCheckpoint, Exec: p.AllowExec}[need] {
+	ok, what, option := false, need.action, "--allow-"+need.option+"="+need.action
+	switch need.option {
+	case "power":
+		ok = slices.Contains(p.AllowPower.Of(PowerActions), need.action)
+	case "checkpoint":
+		ok = slices.Contains(p.AllowCheckpoint.Of(CheckpointActions), need.action)
+	case "input":
+		ok, what, option = p.AllowInput, "input", "--allow-input"
+	case "exec":
+		ok, what, option = p.AllowExec, "running scripts", "--allow-exec"
+	}
+	if ok {
 		return nil
 	}
-	return fmt.Errorf("this is disabled; the user can enable it by starting tweezers with --allow-%s", need)
+	return fmt.Errorf("%s is not permitted; the user can permit it by adding %s to the options of tweezers", what, option)
+}
+
+// Permitted tells what a policy permits besides viewing. vm_list and "tweezers session status" return it.
+type Permitted struct {
+	Input      bool     `json:"input"`
+	Exec       bool     `json:"exec"`
+	Power      []string `json:"power" jsonschema:"the actions of vm_power"`
+	Checkpoint []string `json:"checkpoint" jsonschema:"list, create, apply and delete stand for the tools vm_checkpoint_*"`
+}
+
+// Permitted returns what p permits.
+func (p Policy) Permitted() Permitted {
+	return Permitted{p.AllowInput, p.AllowExec, p.AllowPower.Of(PowerActions), p.AllowCheckpoint.Of(CheckpointActions)}
 }
 
 // ResolveCheckpoint returns the checkpoint that nameOrID names. Names are not unique.

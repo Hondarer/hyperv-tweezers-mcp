@@ -52,10 +52,13 @@ Table: Purposes and permissions
 | --- | --- | --- |
 | Have the screen described | `--allow-vm` only | What the screen shows is passed to the agent |
 | Have the screen operated | `--allow-input` | The agent can accept UAC prompts |
-| Leave starting and stopping to the agent | `--allow-power` | Turning off loses unsaved data |
+| Leave only starting and shutting down to the agent | `--allow-power=start,shutdown` | You stop a guest that does not respond |
+| Leave turning off and restarting to it too | `--allow-power` | Turning off loses unsaved data |
+| Have states kept to return to | `--allow-checkpoint=list,create` | Checkpoints accumulate and use disk space. You apply and delete them |
 | Have something tried and undone | `--allow-checkpoint` and `--allow-power` | Applying loses the current state of the VM |
 | Have commands run | `--allow-exec` | Scripts can run with the rights of the stored account |
 
+- `--allow-power` and `--allow-checkpoint` can [permit some of the actions](reference.md#permitting-some-of-the-actions), written after `=`. Without a value, they permit all.
 - An ID is safer than a name for a VM. Allowing a name also allows another VM that is given the same name. Allowing an ID does not allow another VM that has this ID as its name. `Get-VM | Select-Object Name, Id` shows the IDs.
 - To give VMs different permissions, register `tweezers` under different names, such as `tweezers-lab` and `tweezers-build`, each with its own options.
 
@@ -89,6 +92,8 @@ For VMs that matter, set the agent to ask for your approval at least before thes
 - `vm_exec`
 - `vm_power`
 - `vm_checkpoint_apply`, `vm_checkpoint_delete`
+
+`vm_operation_cancel` only stops scripts that were started through the same server or session, so permitting it automatically has little effect.
 
 `vm_type`, `vm_key` and `vm_mouse` are called many times in a row. If approving each call is not practical, permit them automatically only for VMs with a checkpoint to return to.
 

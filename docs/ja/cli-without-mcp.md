@@ -118,7 +118,7 @@ Table: 結果の形
 
 | ツールの結果 | 表示 |
 | --- | --- |
-| JSON | 1 行で表示する。`--field KEY` を付けると、その値だけを表示する。文字列は引用符を付けずに表示し、値がなければ何も表示しない |
+| JSON | 1 行で表示する |
 | 文字 | そのまま表示する |
 | 画面の画像 | PNG ファイルに保存し、`image: パス` の行を表示する |
 
@@ -129,9 +129,26 @@ image: C:\Users\USER\AppData\Local\tweezers\sessions\default.images\0001.png
 
 CodeBlock: vm_screenshot の結果の例
 
+`--field KEY` を付けると、結果のうち、その値だけを表示します。文字列は引用符を付けずに表示し、値がなければ何も表示しません。文字や画像を返すツールでも使えます ([結果の形式](tools.md#結果の形式))。画像を返すツールでは、画像も保存し、`image: パス` の行は標準エラーに表示します。
+
 画像は、本人だけが使えるセッションのフォルダーに連番で保存し、セッションの終了時に削除します。`--image FILE` を付けると、指定した場所に保存します。既存のファイルは置き換え、終了時にも削除しません。作業フォルダーの外のファイルを読めないエージェントは、`--image` で作業フォルダーの中に保存してください。
 
 成功か失敗かは [終了コード](reference.md#終了コード) で分かります。ツールのエラーは標準エラーに表示します。`vm_exec` のスクリプトの成否は、結果の `failed` と `exit_code` で確かめます。
+
+### 長い処理の結果
+
+50[秒] を超える処理は、[番号を返して続きます](tools.md#長い処理)。この場合は、番号を含む JSON を表示し、終了コード 3 で終わります。結果は、番号を使って受け取ります。
+
+```shell
+tweezers call vm_exec vm=my-test-vm script=@long.ps1 timeout_seconds=600 --field operation
+tweezers call vm_operation_status operation=7f3a91c2-12 wait=true --field stdout
+```
+
+CodeBlock: 長い処理の番号と結果を受け取る例
+
+- 処理が続いている間は、`vm_operation_status` も終了コード 3 で終わります。0 か 1 になるまで繰り返します。
+- `--field` で選んだ値がまだない場合は、標準出力に何も表示せず、結果の JSON を標準エラーに表示して、終了コード 3 で終わります。空の出力と区別するためです。
+- 番号と結果は、セッションが終わると失われます。動いている `vm_exec` は中止されます。
 
 ## 秘密の扱い
 
@@ -159,6 +176,7 @@ Table: 症状と対処
 | `is running already` と表示される | 動いているセッションを使うか、`tweezers session stop` で終了させる |
 | `is not taken from the command line` と表示される | `text` と `script` を、`@FILE`、`@-`、`--json` のいずれかで渡す |
 | `other users can use` と表示される | `TWEEZERS_SESSION_DIR` に、本人だけが使えるフォルダーを指定する |
+| 終了コード 3 で終わる | 処理は続いている。[番号を使って結果を受け取る](#長い処理の結果) |
 | `vm_exec` の日本語の結果が文字化けする | PowerShell で `[Console]::OutputEncoding = [Text.Encoding]::UTF8` を実行してから呼び出す |
 
 ツールのエラーの対処は [利用ガイド](user-guide.md#トラブルシューティング) を参照してください。
@@ -172,7 +190,9 @@ Table: 検証済みの範囲
 | 引数の変換と検査、結果の表示、画像の保存と削除、終了コード | 検証済 | 自動テスト |
 | 許可の確認と操作ログが、MCP で使う場合と同じであること | 検証済 | 自動テスト |
 | セッションの開始と、Ctrl+C、端末を閉じる操作、`session stop` での終了 | 検証済 | Windows 11 で実行して確認 |
-| VM の操作 (12 個のツールすべて。`@FILE`、`@-`、`--json`、`--image` を含む) | 検証済 | 実機 (Windows 11 ホスト、昇格なし。Windows 11 ゲスト、第 2 世代)。入力はサインイン画面で確認 |
+| VM の操作 (`vm_operation_status` と `vm_operation_cancel` を除くすべてのツール。`@FILE`、`@-`、`--json`、`--image` を含む) | 検証済 | 実機 (Windows 11 ホスト、昇格なし。Windows 11 ゲスト、第 2 世代)。入力はサインイン画面で確認 |
+| 50 秒を超える `vm_exec` の番号、終了コード 3、`vm_operation_status` での結果、画像を返すツールの `--field` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows ゲスト、第 2 世代) |
+| `vm_operation_cancel` | 検証済 | 自動テスト。実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
 | 昇格したセッションの、昇格していないシェルからの利用 | 検証済 | 同上。VM の一覧、画面の取得、画像の保存、許可していない操作の拒否、終了時の画像の削除を確認 |
 
 ## 制限

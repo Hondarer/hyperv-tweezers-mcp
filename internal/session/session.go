@@ -46,9 +46,9 @@ type State struct {
 	Version  string    `json:"version"`
 	Elevated bool      `json:"elevated"`
 	// AllowedVMs holds the names and IDs as the user gave them.
-	AllowedVMs []string            `json:"allowed_vms"`
-	Permitted  []policy.Permission `json:"permitted"`
-	AuditLog   string              `json:"audit_log,omitempty"`
+	AllowedVMs []string         `json:"allowed_vms"`
+	Permitted  policy.Permitted `json:"permitted"`
+	AuditLog   string           `json:"audit_log,omitempty"`
 }
 
 // ErrNotRunning reports that no session of the name accepts connections.

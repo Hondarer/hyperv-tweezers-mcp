@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/session"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/tools"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
 )
 
@@ -30,6 +31,7 @@ const (
 	ExitOK          = 0
 	ExitFailure     = 1
 	ExitUsage       = 2
+	ExitUnfinished  = 3
 	ExitNoSession   = 4
 	ExitInterrupted = 5
 )
@@ -39,6 +41,7 @@ exit codes:
   0  success, or help was printed
   1  the tool reported an error, or its result could not be stored
   2  wrong usage; no tool was called
+  3  the operation goes on; ask vm_operation_status for its result (call)
   4  no session, or the connection to it was lost
   5  interrupted
 `
@@ -62,14 +65,20 @@ options:
   --json FILE     take the arguments from a JSON object; - is standard input. KEY=VALUE replaces its keys.
   --image FILE    save the screen to this PNG file, which stays, instead of the folder of the session, whose images
                   are deleted when the session ends
-  --field KEY     print only this value of a JSON result, a text without quotes; nothing if the value is empty
+  --field KEY     print only this value of the result, a text without quotes; nothing if the value is empty. The path of
+                  an image goes to standard error then.
 
 A JSON result is printed on one line. An image is saved, and its path is printed as "image: PATH".
+
+An operation that takes longer than 50 seconds goes on. The result then holds "operation", the number for
+vm_operation_status, and the exit code is 3. With --field and a value that is not there yet, the result is printed to
+standard error.
 ` + exitCodes + `
 examples:
   tweezers call vm_screenshot vm=my-test-vm
   tweezers call vm_mouse vm=my-test-vm action=click x=100 y=200
   tweezers call vm_exec vm=my-test-vm script=@check.ps1 --field stdout
+  tweezers call vm_operation_status operation=7f3a91c2-12 wait=true --field stdout
 `
 
 const toolsSynopsis = `usage: tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
@@ -306,7 +315,7 @@ func Call(args []string, std IO) int {
 	}
 	if *c.field != "" {
 		out, err := toSchema(list[i].OutputSchema)
-		if err != nil || out.Properties[*c.field] == nil {
+		if err != nil || out.Properties[*c.field] == nil && !slices.Contains(tools.ScreenFields(rest[0]), *c.field) {
 			return c.usage("--field: the result of this tool has no such value")
 		}
 	}
@@ -322,10 +331,10 @@ func Call(args []string, std IO) int {
 	if err != nil {
 		return c.failure(ctx, err)
 	}
-	if err := c.print(res); err != nil {
-		return c.fail(ExitFailure, err)
+	if code, err = c.print(res); err != nil {
+		return c.fail(code, err)
 	}
-	return ExitOK
+	return code
 }
 
 func toSchema(v any) (*jsonschema.Schema, error) {
@@ -348,39 +357,69 @@ func checkImage(path string) error {
 	return nil
 }
 
-func (c callCommand) print(res *mcp.CallToolResult) error {
-	if res.IsError {
-		var text []string
-		for _, content := range res.Content {
-			if t, ok := content.(*mcp.TextContent); ok {
-				text = append(text, t.Text)
-			}
-		}
-		return errors.New(strings.Join(text, "\n"))
-	}
-	if res.StructuredContent != nil {
-		return c.printJSON(res.StructuredContent)
-	}
-	saved := false
+// print prints the result and returns the exit code. Tools that have a sentence for the reader print that and not
+// their JSON, whose values --field can still select.
+func (c callCommand) print(res *mcp.CallToolResult) (int, error) {
+	var texts []string
+	var images [][]byte
+	object, _ := res.StructuredContent.(map[string]any)
+	structured := object != nil
 	for _, content := range res.Content {
 		switch content := content.(type) {
 		case *mcp.TextContent:
-			fmt.Fprintln(c.Out, strings.TrimSuffix(content.Text, "\n"))
-		case *mcp.ImageContent:
-			path, err := c.save(content.Data)
-			if err != nil {
-				return fmt.Errorf("the tool was called and what it does is done, but its image could not be saved: %w", withoutPath(err))
+			var data map[string]any
+			if !res.IsError && json.Unmarshal([]byte(content.Text), &data) == nil {
+				if object == nil {
+					object = data // of a tool that returns the screen
+				}
+				continue
 			}
-			saved = true
-			fmt.Fprintln(c.Out, "image:", path)
+			texts = append(texts, strings.TrimSuffix(content.Text, "\n"))
+		case *mcp.ImageContent:
+			images = append(images, content.Data)
 		}
 	}
-	if *c.image != "" && !saved {
+	if res.IsError {
+		return ExitFailure, errors.New(strings.Join(texts, "\n"))
+	}
+	code := ExitOK
+	if state := object["state"]; state == "running" || state == "waiting" {
+		code = ExitUnfinished
+	}
+
+	paths := c.Out
+	var err error
+	switch _, found := object[*c.field]; {
+	case *c.field != "":
+		paths = c.Err // standard output holds only the value
+		if found || code == ExitOK {
+			err = c.printField(object[*c.field])
+		} else {
+			// Nothing at all would look like an empty value.
+			err = newEncoder(c.Err).Encode(object)
+		}
+	case structured && len(texts) == 0:
+		err = newEncoder(c.Out).Encode(object)
+	default:
+		for _, text := range texts {
+			fmt.Fprintln(c.Out, text)
+		}
+	}
+	if err != nil {
+		return ExitFailure, err
+	}
+	for _, image := range images {
+		path, err := c.save(image)
+		if err != nil {
+			return ExitFailure, fmt.Errorf("the tool was called and what it does is done, but its image could not be saved: %w", withoutPath(err))
+		}
+		fmt.Fprintln(paths, "image:", path)
+	}
+	if *c.image != "" && len(images) == 0 {
 		fmt.Fprintln(c.Err, "tweezers call: the tool returned no image, so --image had no effect")
 	}
-	return nil
+	return code, nil
 }
-
 func (c callCommand) save(png []byte) (string, error) {
 	if *c.image == "" {
 		return session.SaveImage(session.Name(*c.session), png)
@@ -392,12 +431,8 @@ func (c callCommand) save(png []byte) (string, error) {
 	return path, os.WriteFile(path, png, 0o600)
 }
 
-func (c callCommand) printJSON(result any) error {
-	if *c.field == "" {
-		return newEncoder(c.Out).Encode(result)
-	}
-	object, _ := result.(map[string]any)
-	switch value := object[*c.field].(type) {
+func (c callCommand) printField(value any) error {
+	switch value := value.(type) {
 	case nil: // the tool leaves out empty values
 		return nil
 	case string:

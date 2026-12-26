@@ -39,8 +39,9 @@ type Result struct {
 
 // Run runs a script in the guest with the given account. Each call uses a new process and session.
 // When ctx ends or the timeout is reached, the process is killed and the session closes with it.
-// Calls for the same VM run one at a time. The timeout does not include the time that a call waits for others.
-func Run(ctx context.Context, c cred.Credential, text string, timeout time.Duration) (*Result, error) {
+// Calls for the same VM run one at a time. The timeout does not include the time that a call waits for others, which
+// ends with a call of started.
+func Run(ctx context.Context, c cred.Credential, text string, timeout time.Duration, started func()) (*Result, error) {
 	// PowerShell Direct mixes up sessions that are opened at the same time: they fail with errors about the
 	// credential, and so may the ones that follow.
 	unlock, err := vmlock.Lock(ctx, vmlock.Exec, c.VMID)
@@ -48,6 +49,7 @@ func Run(ctx context.Context, c cred.Credential, text string, timeout time.Durat
 		return nil, err
 	}
 	defer unlock()
+	started()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	in, err := json.Marshal(map[string]any{"vm": c.VMID, "user": c.User, "password": c.Password, "script": text, "limit": MaxOutput})

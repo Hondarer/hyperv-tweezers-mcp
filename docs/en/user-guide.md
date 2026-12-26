@@ -153,7 +153,8 @@ To let it use the read-only tools without approval, write the following in the s
       "mcp__tweezers__tweezers_help",
       "mcp__tweezers__vm_list",
       "mcp__tweezers__vm_screenshot",
-      "mcp__tweezers__vm_checkpoint_list"
+      "mcp__tweezers__vm_checkpoint_list",
+      "mcp__tweezers__vm_operation_status"
     ]
   }
 }
@@ -267,7 +268,7 @@ Table: Symptoms and remedies
 | `the worker was not found` | Put `tweezers-worker.exe` in the same folder as `tweezers.exe` |
 | `the protocol versions differ` | Use both executables from the same release |
 | A VM `does not exist or is not allowed` | Check the name in `--allow-vm`, correct the registration and start the server again |
-| A tool returns `this is disabled` | Add the option in the message to the registration and start the server again |
+| A tool returns `is not permitted` | Add the option in the message to the registration and start the server again |
 | Typed symbols change in a Linux guest | Have the agent set `layout` to the keyboard layout of the guest ([vm_type](tools.md#vm_type)) |
 | Typed text does not appear in PowerShell in a Windows guest | Have the agent open PowerShell without PSReadLine and type there ([Typing at a PowerShell prompt](tools.md#typing-at-a-powershell-prompt)) |
 | Part of the typed text is missing, for example in Notepad | Have the agent set `slow` ([When characters are lost](tools.md#when-characters-are-lost)) |

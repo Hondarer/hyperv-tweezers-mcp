@@ -1,6 +1,6 @@
 // tweezers is an MCP server that operates Hyper-V virtual machines from the host:
 //
-//	tweezers --mcp --allow-vm NAME [--allow-input] [--allow-power] [--allow-checkpoint] [--allow-exec]
+//	tweezers --mcp --allow-vm NAME [--allow-input] [--allow-power[=ACTIONS]] [--allow-checkpoint[=ACTIONS]] [--allow-exec]
 //
 // "tweezers session start" serves the same tools to "tweezers call", for agents that can only use a shell.
 //
@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -62,6 +63,7 @@ exit codes:
   0  success, or help was printed
   1  the operation failed
   2  wrong usage
+  3  the operation goes on (call)
   4  no session, or the connection to it was lost (session, tools, call)
   5  interrupted (tools, call)
 
@@ -86,6 +88,7 @@ type options struct {
 	policy   policy.Policy
 	worker   string
 	auditLog string
+	hide     bool
 }
 
 // parse reads the options of the server. It returns the flags too, which print the list of options.
@@ -120,11 +123,25 @@ func (o *options) addTo(fs *flag.FlagSet) {
 		return nil
 	})
 	fs.BoolVar(&o.policy.AllowInput, "allow-input", false, "allow keyboard and mouse input; without this and the options below the VMs can only be viewed")
-	fs.BoolVar(&o.policy.AllowPower, "allow-power", false, "allow starting and stopping the VMs")
-	fs.BoolVar(&o.policy.AllowCheckpoint, "allow-checkpoint", false, "allow listing, creating and applying checkpoints, and deleting those that tweezers created")
+	fs.BoolFunc("allow-power", "allow starting and stopping the VMs; --allow-power=start,shutdown allows only these of "+strings.Join(policy.PowerActions, ","),
+		actions(&o.policy.AllowPower, policy.PowerActions))
+	fs.BoolFunc("allow-checkpoint", "allow listing, creating and applying checkpoints, and deleting those that tweezers created; --allow-checkpoint=list,create allows only these of "+strings.Join(policy.CheckpointActions, ","),
+		actions(&o.policy.AllowCheckpoint, policy.CheckpointActions))
 	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running PowerShell in the VMs with the accounts of \"tweezers credential\"")
+	fs.BoolVar(&o.hide, "hide-disabled-tools", false, "leave the tools that are not allowed out of the list of tools; without this their errors tell which option allows them")
 	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text and scripts are not recorded)")
 	fs.StringVar(&o.worker, "worker", "", "`path` of tweezers-worker.exe (default: next to tweezers.exe)")
+}
+
+// actions returns the function that reads an option with or without a list of actions. Repeated options add up.
+func actions(a *policy.Actions, known []string) func(string) error {
+	return func(value string) error {
+		if value == "true" { // what the flag package passes for an option without a value
+			a.All = true
+			return nil
+		}
+		return a.Add(value, known)
+	}
 }
 
 func isHelp(arg string) bool {
@@ -139,6 +156,8 @@ func printHelp(w io.Writer, fs *flag.FlagSet) {
 
 // failUsage prints what is wrong and the short usage, and returns the exit code.
 func failUsage(stderr io.Writer, command, synopsis, message string) int {
+	// The flag package calls every option boolean that can stand without a value.
+	message = strings.Replace(message, "invalid boolean value", "invalid value", 1)
 	fmt.Fprintf(stderr, "%s: %s\n%sRun '%s --help' for help.\n", command, message, synopsis, command)
 	return 2
 }
@@ -221,7 +240,7 @@ func newServer(o options) (*mcp.Server, func(), error) {
 	}
 	client := worker.NewClient(path)
 	manage := worker.NewClient(path) // started with the first power or checkpoint operation
-	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Exec: execInGuest, Policy: o.policy, Audit: logger})
+	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Exec: execInGuest, Policy: o.policy, Audit: logger, HideDisabled: o.hide})
 	return server, func() {
 		manage.Close()
 		client.Close()
@@ -248,7 +267,7 @@ func workerPath(path string) (string, error) {
 	return path, nil
 }
 
-func execInGuest(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error) {
+func execInGuest(ctx context.Context, vm worker.VM, script string, timeout time.Duration, started func()) (*guest.Result, error) {
 	c, err := cred.Get(vm.ID)
 	if errors.Is(err, cred.ErrNotFound) {
 		return nil, errors.New("no account is stored for this VM; the user can store one with: tweezers credential set VM")
@@ -256,5 +275,5 @@ func execInGuest(ctx context.Context, vm worker.VM, script string, timeout time.
 	if err != nil {
 		return nil, fmt.Errorf("read the stored account: %w", err)
 	}
-	return guest.Run(ctx, c, script, timeout)
+	return guest.Run(ctx, c, script, timeout, started)
 }

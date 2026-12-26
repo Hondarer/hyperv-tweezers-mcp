@@ -15,6 +15,7 @@ For startup options, subcommands, the behavior of the MCP server and the audit l
 - [Power](#power)
 - [Checkpoints](#checkpoints)
 - [Running commands in the guest](#running-commands-in-the-guest)
+- [Following and stopping long operations](#following-and-stopping-long-operations)
 - [Verified scope](#verified-scope)
 - [Limitations](#limitations)
 
@@ -36,10 +37,25 @@ Table: Form of the results
 
 | Form | Tools |
 | --- | --- |
-| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_exec` |
-| Screen: a text with the size, and a PNG image | `vm_screenshot`, `vm_type`, `vm_key`, `vm_mouse` |
-| Text that states the result | `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
+| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_exec`, `vm_operation_status`, `vm_operation_cancel` |
+| JSON in `structuredContent`, and a text that states the result | `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
+| Screen: a text with the size, a text with JSON and a PNG image, in this order in `content` | `vm_screenshot`, `vm_type`, `vm_key`, `vm_mouse` |
 | Markdown text | `tweezers_help` |
+
+The tools that return the screen do not use `structuredContent`, because some agents drop the image when it is there.
+
+Table: JSON of the tools that return the screen
+
+| Field | Description |
+| --- | --- |
+| `vm` | Name of the VM |
+| `sent` | `true` for the input tools: the input was sent |
+| `typed` | For `vm_type`: `characters` if the text was sent as characters, or the layout (`us`, `jp`) whose keys were pressed |
+| `width`, `height` | Size of the screen in pixels |
+| `settled` | After [waiting for a still screen](#waiting-for-a-still-screen), whether it stopped changing |
+| `screen_error` | Why the screen could not be read after the input |
+
+Fields that do not apply are left out.
 
 When a tool is called from a shell with [tweezers call](reference.md#call), the image is saved as a PNG file and its path is printed ([Results](cli-without-mcp.md#results)).
 
@@ -49,7 +65,57 @@ If an operation is not possible, `isError` of the result is `true` and the text 
 
 The choices and ranges are in the input schema (`inputSchema`) too. Only the length and form of `text`, `script` and `key` are left out of it and checked when the tool is called.
 
-Tools that are not permitted are listed too. Calling one returns an error that names the startup option it needs.
+Tools that are not permitted are listed too. Calling one returns an error that names the startup option it needs. To leave them out of the list, start `tweezers` with [--hide-disabled-tools](reference.md#hiding-tools).
+
+### Long operations
+
+`vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` and `vm_exec` answer within 50 seconds after the call, so that agents that wait only for a limited time get an answer too. The time that a call waits for its turn is part of the 50 seconds. If the operation is not finished by then, it goes on and the answer is its number.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant T as tweezers
+    participant V as VM
+    A->>T: vm_exec
+    T->>V: Start the script
+    Note over T: 50 seconds pass
+    T-->>A: state: running, operation: 7f3a91c2-12
+    A->>T: vm_operation_status (operation, wait: true)
+    V-->>T: End of the script
+    T-->>A: state: done, and the result of vm_exec
+```
+
+Figure: Getting the result of an operation that takes longer than 50 seconds
+
+Table: JSON that the tools for long operations share
+
+| Field | Description |
+| --- | --- |
+| `state` | `done`, `running`, or `waiting` (for its turn; it has not started) |
+| `operation` | Number of an operation that is not finished, the same as `call` in the [audit log](reference.md#audit-log) |
+| `elapsed_seconds` | Seconds since the call, if the operation is not finished |
+| `percent` | How much is done according to Hyper-V, if the operation is not finished. Left out if it is not known |
+| `message` | The result, or what to do next. Left out when `vm_exec` or `vm_checkpoint_create` is finished |
+
+```json
+{
+  "state": "running",
+  "operation": "7f3a91c2-12",
+  "elapsed_seconds": 50,
+  "message": "The operation goes on. Call vm_operation_status with this operation and wait=true for its result."
+}
+```
+
+CodeBlock: Example of a result with a number
+
+- Get the result with [vm_operation_status](#vm_operation_status). Calling the first tool again does the operation twice.
+- After its number was returned, an operation goes on even if the call or the connection ends. When `tweezers` or the session ends, the numbers and results are lost and a running `vm_exec` is stopped. Hyper-V completes its operations.
+- If the call is canceled before the number was returned, `vm_exec` is stopped. Power and checkpoint operations are completed if Hyper-V was already asked for them.
+- Up to 20 operations whose number was returned can be unfinished. Further long operations are refused until one of them is finished.
+
+#### Progress notifications
+
+An agent that passes a `progressToken` with the call gets a progress notification of MCP every 5 seconds while it waits. `progress` is the time in seconds. `message` tells whether the operation waits for its turn or runs and, if known, how much is done, such as `running in Hyper-V: 50%`. This can jump and does not tell the time that is left.
 
 ### Waiting for a still screen
 
@@ -71,9 +137,10 @@ Table: Tool annotations
 
 | Annotation | Tools |
 | --- | --- |
-| `readOnlyHint: true` | `tweezers_help`, `vm_list`, `vm_screenshot`, `vm_checkpoint_list` |
+| `readOnlyHint: true` | `tweezers_help`, `vm_list`, `vm_screenshot`, `vm_checkpoint_list`, `vm_operation_status` |
 | `destructiveHint: false` | `vm_checkpoint_create` |
-| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_exec` |
+| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_exec`, `vm_operation_cancel` |
+| `openWorldHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_exec`. What they do in the guest can reach other machines and services |
 
 ## Tool list
 
@@ -95,6 +162,10 @@ Table: Tool list
 | `vm_checkpoint_apply` | Return to the state of a checkpoint | `--allow-checkpoint` |
 | `vm_checkpoint_delete` | Delete a checkpoint that `tweezers` created | `--allow-checkpoint` |
 | `vm_exec` | Run a PowerShell script in a Windows guest | `--allow-exec` |
+| `vm_operation_status` | Return the state or the result of a long operation | None |
+| `vm_operation_cancel` | Stop a `vm_exec` that became a long operation | `--allow-exec` |
+
+`--allow-power` and `--allow-checkpoint` can [permit some of the actions](reference.md#permitting-some-of-the-actions).
 
 ## Usage guide
 
@@ -133,7 +204,7 @@ Table: Result of vm_list
 | --- | --- |
 | `vms` | Array of VMs, each with `id`, `name` and `state` |
 | `hidden` | Number of VMs on the host that are not allowed |
-| `permitted` | Array of what is permitted besides reading the screen: those of `input`, `power`, `checkpoint` and `exec` that apply |
+| `permitted` | What is permitted besides reading the screen. `input` and `exec` are booleans, `power` and `checkpoint` arrays of the permitted actions |
 
 `state` is `running`, `off`, `saved`, `paused`, `starting` or `stopping`. Any other state is shown as `other (number)`.
 
@@ -141,7 +212,7 @@ Table: Result of vm_list
 {
   "vms": [{"id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "name": "my-test-vm", "state": "running"}],
   "hidden": 2,
-  "permitted": ["input", "power"]
+  "permitted": {"input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": []}
 }
 ```
 
@@ -158,7 +229,7 @@ Table: Arguments of vm_screenshot
 | `vm` | string | Yes | Name or ID of the VM |
 | `wait` | boolean | | If `true`, [wait for a still screen](#waiting-for-a-still-screen). Default `false` |
 
-The text gives the name of the VM and the size of the screen in pixels, such as `my-test-vm: 1024x768 pixels`.
+The text gives the name of the VM and the size of the screen in pixels, such as `my-test-vm: 1024x768 pixels`. The next text gives the same as [JSON](#form-of-the-results).
 
 ### vm_type
 
@@ -178,7 +249,7 @@ Table: Arguments of vm_type
 - Linux guests get key presses instead of characters. Without `layout`, those of the US layout (`us`). Set `jp` for guests with the Japanese layout.
 - While it is not known whether the guest runs Windows, such as right after the start, text that is not ASCII is an error.
 
-After the size of the screen, the text tells whether the text was sent as characters, or the keys of which layout were pressed.
+After the size of the screen, the first text tells whether the text was sent as characters, or the keys of which layout were pressed.
 
 ```text
 my-test-vm: 1024x768 pixels; the text was sent as characters
@@ -271,7 +342,7 @@ A position outside the screen is an error.
 
 ### vm_power
 
-Changes the power state of a VM and waits until it is done, for up to 300 seconds.
+Changes the power state of a VM and waits until it is done, for up to 300 seconds. After 50 seconds, it [returns a number and goes on](#long-operations).
 
 Table: Arguments of vm_power
 
@@ -297,11 +368,11 @@ While a power or checkpoint operation is waiting, the screen tools can still be 
 A checkpoint is a feature of Hyper-V that saves the state of a VM to return to later.
 
 `checkpoint` takes the name or the ID of a checkpoint. Names are case-sensitive. If several checkpoints share the name, the call is an error; use the ID.  
-Creating, applying and deleting wait for up to 300 seconds. Hyper-V continues after that, so check the result with `vm_checkpoint_list` before trying again.
+Creating, applying and deleting wait for up to 300 seconds. After 50 seconds, they [return a number and go on](#long-operations). At the limit, Hyper-V still continues, so check the result with `vm_checkpoint_list` before trying again.
 
 ### vm_checkpoint_list
 
-Returns the checkpoints, oldest first. The only argument is `vm`.
+Returns the checkpoints, oldest first. The only argument is `vm`. It does not wait for other operations, so while a checkpoint is created, it can appear without its name and mark.
 
 Table: Elements of checkpoints
 
@@ -316,7 +387,7 @@ Table: Elements of checkpoints
 
 ### vm_checkpoint_create
 
-Creates a checkpoint and returns it in `checkpoints`.
+Creates a checkpoint and returns it in `checkpoints`. The other fields are those of [long operations](#long-operations).
 
 Table: Arguments of vm_checkpoint_create
 
@@ -361,6 +432,8 @@ Table: Arguments of vm_exec
 | `script` | string | Yes | Windows PowerShell script, 1 to 100000 bytes |
 | `timeout_seconds` | integer | | Time limit in seconds, 1 to 600. 60 if left out |
 
+After 50 seconds, it [returns a number and goes on](#long-operations). The following fields are there when the script ended (`state` is `done`).
+
 Table: Result of vm_exec
 
 | Field | Description |
@@ -380,12 +453,41 @@ Table: Result of vm_exec
 
 ```json
 {
+  "state": "done",
   "stdout": "Windows 11 Pro",
   "failed": false
 }
 ```
 
 CodeBlock: Example of a result of vm_exec
+
+## Following and stopping long operations
+
+These tools take the number of a [long operation](#long-operations).
+
+### vm_operation_status
+
+Returns the result of an operation, or its state if it is not finished.
+
+Table: Arguments of vm_operation_status
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `operation` | string | Yes | Number of the operation |
+| `wait` | boolean | | If `true`, wait up to 50 seconds until it is finished. Default `false` |
+
+- If the operation is finished, the result is that of the first tool, with `operation`, `tool` (the first tool) and `vm` (the name of the VM). If it failed, the error is that of the first tool.
+- Results are kept for 10 minutes after the end, the newest 20 of them, and can be read any number of times. The output of `vm_exec` may hold secrets, so they are kept in memory only and not written to a file.
+- An unknown number, or one whose result is no longer kept, is an error.
+
+### vm_operation_cancel
+
+Stops a script of `vm_exec`. The only argument is `operation`. `message` in the result says that it was stopped.
+
+- A script that waits for its turn does not start.
+- The output of a stopped script is lost. Programs that it started may still run.
+- `vm_operation_status` returns an error for a stopped script, which says that it was stopped.
+- Power and checkpoint operations and finished operations cannot be stopped. The call is an error.
 
 ## Verified scope
 
@@ -414,6 +516,9 @@ Table: Verified scope
 | Pairs of input and screen of concurrent calls, refusal of wrong arguments, limit of the output of `vm_exec` | Verified | Automated tests and a real machine (same host, Windows guest, generation 2). On the real machine, all inputs that two processes sent at the same time returned a screen, and 3000 errors and 200000 lines of output were cut and returned within the default time |
 | Mark of a checkpoint: adding it to the notes of the VM, and refusing to delete without a mark or with another ID | Verified | Same host. VM that was off, generation 2 |
 | Finding the checkpoint that was created when another program creates one at the same time | Unverified | The rules are checked by the self-test of `tweezers-worker.exe`. A real conflict was not tried |
+| Long operations: number and result of a `vm_exec` that takes longer than 60 seconds, waiting for a turn, stopping with `vm_operation_cancel`, progress notifications | Verified | Automated tests and a real machine (same host, Windows guest, generation 2). On the real machine, the script no longer ran in the guest after it was stopped, and a notification with the percentage arrived while a standard checkpoint of a running VM was created |
+| With only some of the actions permitted: refusal of power and checkpoint operations, and the list of tools with `--hide-disabled-tools` | Verified | As above |
+| The image of the tools that return the screen reaches the model in Codex CLI and Claude Code | Unverified | None. Automated tests check that `structuredContent` is not used |
 | `tweezers_help` and the help resources | Verified | Automated tests, and calls over standard input and output on Windows 11 |
 | Linux guest with Wayland: text, keys and click | Verified | Same host. Oracle Linux 9 with GNOME. Text typed into a terminal with the Japanese layout |
 | Linux guest: `vm_type` with and without `slow` on a text console, and refusal of text that is not ASCII | Verified | Same host. Ubuntu 22.04, generation 2, US layout. 200 ASCII characters three times without `slow` and once with it; all of them matched |
@@ -438,5 +543,8 @@ Table: Verified scope
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
 - `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
 - If a script of `vm_exec` runs `exit` in `Invoke-Expression`, the exit code is not known. `failed` is `true` then.
+- Power and checkpoint operations cannot be stopped once they have started.
+- Results of long operations cannot be read after `tweezers` was started again.
+- Whether the image of the screen reaches the model of an agent depends on how the agent is made.
 - Dragging with the mouse is not possible.
 - Copying files to and from the guest is not provided.

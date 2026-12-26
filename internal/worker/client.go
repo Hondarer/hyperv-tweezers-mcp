@@ -76,6 +76,9 @@ func (c *Client) send(req Request) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if req.Watch != nil {
+		req.Watch(-1)
+	}
 	return p.call(req, c.timeout+time.Duration(req.TimeoutMs)*time.Millisecond)
 }
 
@@ -114,6 +117,12 @@ func (c *Client) process() (*process, error) {
 	return p, nil
 }
 
+// pending is a request that waits for its response.
+type pending struct {
+	answer chan *Response
+	watch  func(percent int)
+}
+
 // process is one run of the worker.
 type process struct {
 	cmd   *exec.Cmd
@@ -122,7 +131,7 @@ type process struct {
 
 	mu      sync.Mutex
 	nextID  int64
-	pending map[int64]chan *Response
+	pending map[int64]pending
 
 	done chan struct{} // closed when the output ended
 }
@@ -142,7 +151,7 @@ func start(path string, args []string) (*process, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &process{cmd: cmd, stdin: stdin, job: j, pending: map[int64]chan *Response{}, done: make(chan struct{})}
+	p := &process{cmd: cmd, stdin: stdin, job: j, pending: map[int64]pending{}, done: make(chan struct{})}
 	go p.read(stdout)
 	return p, nil
 }
@@ -159,11 +168,16 @@ func (p *process) read(stdout io.Reader) {
 			break // not the worker's protocol; nothing after this can be trusted
 		}
 		p.mu.Lock()
-		ch := p.pending[res.ID]
-		delete(p.pending, res.ID)
+		waiting := p.pending[res.ID]
+		if res.Progress == nil {
+			delete(p.pending, res.ID)
+		}
 		p.mu.Unlock()
-		if ch != nil {
-			ch <- &res
+		switch {
+		case res.Progress == nil && waiting.answer != nil:
+			waiting.answer <- &res
+		case res.Progress != nil && waiting.watch != nil:
+			waiting.watch(*res.Progress)
 		}
 	}
 	p.kill()
@@ -178,7 +192,7 @@ func (p *process) call(req Request, timeout time.Duration) (*Response, error) {
 	p.mu.Lock()
 	p.nextID++
 	req.ID = p.nextID
-	p.pending[req.ID] = ch
+	p.pending[req.ID] = pending{ch, req.Watch}
 	p.mu.Unlock()
 	forget := func() {
 		p.mu.Lock()

@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +46,12 @@ func fakeWorker(mode string) {
 			time.Sleep(time.Hour) // Go ends a program in which nothing can run any more, so select {} is no hang
 		case "crash":
 			os.Exit(3)
+		case "steps":
+			for _, percent := range []int{0, 50, 100} {
+				line, _ := json.Marshal(Response{ID: req.ID, Progress: &percent})
+				fmt.Println(string(line))
+			}
+			res.Typed = "done"
 		case "pid":
 			res.VMs = []VM{{ID: fmt.Sprint(os.Getpid()), Name: req.VM}}
 		}
@@ -89,6 +96,34 @@ func TestCall(t *testing.T) {
 	if again := pid(t, c); again != first {
 		t.Errorf("the worker restarted: %s, %s", first, again)
 	}
+}
+
+// Lines about the progress reach the request that they belong to, and are not its response.
+func TestProgress(t *testing.T) {
+	c := newFake(t, "")
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			var mu sync.Mutex
+			var got []int
+			res, err := c.Call(context.Background(), Request{Op: "steps", Watch: func(percent int) {
+				mu.Lock()
+				defer mu.Unlock()
+				got = append(got, percent)
+			}})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || res.Typed != "done" || !slices.Equal(got, []int{-1, 0, 50, 100}) {
+				t.Errorf("%+v, %v; progress %v", res, err, got)
+			}
+		})
+		wg.Go(func() {
+			if res, err := c.Call(context.Background(), Request{Op: "steps"}); err != nil || res.Typed != "done" {
+				t.Errorf("without Watch: %+v, %v", res, err)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestCancelKeepsWorker(t *testing.T) {

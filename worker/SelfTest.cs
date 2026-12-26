@@ -106,7 +106,9 @@ internal static class SelfTest
         {
             var request = JsonSerializer.Deserialize("""{"id":7,"op":"keys","modifiers":[91],"key":82,"scancode":53,"slow":true}""", ProtocolJson.Default.Request);
             var line = JsonSerializer.Serialize(new Response { Id = 7, Screen = new Screen { Rgb565 = [1] } }, ProtocolJson.Default.Response);
-            return request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82, Scancode: 53, Slow: true } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
+            var progress = JsonSerializer.Serialize(new Response { Id = 7, Progress = 0 }, ProtocolJson.Default.Response);
+            return progress == """{"id":7,"progress":0}""" && !line.Contains("progress")
+                && request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82, Scancode: 53, Slow: true } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
         });
         return ok ? 0 : 1;
     }

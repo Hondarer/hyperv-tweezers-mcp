@@ -256,7 +256,7 @@ Table: 用途別の機能案と単独で実装する場合の工数
 
 `internal/tools/tools.go` と `internal/tools/manage.go` を調べました。無効なツールも登録するのは、有効化の手順をエラーで案内するためです。既存の利用方法への影響を確認してから変更します。
 
-継続作業での経緯と対処: 継続案件 [261226-advisory-adoption](261226-advisory-adoption-overview.md) の [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約) から [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド) で、項目ごとの採否を確認し、採用が決まりました ([LADR-005](261226-advisory-adoption-lightadr.md#ladr-005-ワーカーへの要求の順序と進捗)、[LADR-017](261226-advisory-adoption-lightadr.md#ladr-017-入力スキーマ結果ツールの一覧注釈))。診断は [LADR-020](261226-advisory-adoption-lightadr.md#ladr-020-診断) に記録しました。需要の確認が必要とした機能は、対象外とします ([LADR-019](261226-advisory-adoption-lightadr.md#ladr-019-対象外とする機能))。 入力スキーマは段階 1 で対策しました。ほかの項目は段階 2 以降で扱います。
+継続作業での経緯と対処: 継続案件 [261226-advisory-adoption](261226-advisory-adoption-overview.md) の [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約) から [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド) で、項目ごとの採否を確認し、採用が決まりました ([LADR-005](261226-advisory-adoption-lightadr.md#ladr-005-ワーカーへの要求の順序と進捗)、[LADR-017](261226-advisory-adoption-lightadr.md#ladr-017-入力スキーマ結果ツールの一覧注釈))。診断は [LADR-020](261226-advisory-adoption-lightadr.md#ladr-020-診断) に記録しました。需要の確認が必要とした機能は、対象外とします ([LADR-019](261226-advisory-adoption-lightadr.md#ladr-019-対象外とする機能))。 入力スキーマは段階 1、構造化した結果、ツール一覧、注釈、進捗通知は段階 2 で対策しました。診断は段階 3 で扱います。
 
 ### 影響範囲とリスク
 

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -19,6 +20,7 @@ import (
 // server registers tools and checks the arguments of their calls.
 type server struct {
 	*mcp.Server
+	offers  func(tool string) bool
 	schemas map[string]*jsonschema.Schema // of the arguments, by tool
 }
 
@@ -48,6 +50,9 @@ func length(arg string, least, most int) limit {
 }
 
 func addTool[In, Out any](s *server, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out], limits ...limit) {
+	if !s.offers(t.Name) {
+		return
+	}
 	schema, err := jsonschema.For[In](nil)
 	if err != nil {
 		panic(err) // depends only on the type; the tests register every tool
@@ -68,7 +73,8 @@ func addTool[In, Out any](s *server, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out],
 // callState belongs to one call of a tool.
 type callState struct {
 	id      string // audit.Record.Call
-	reached bool   // the arguments were accepted
+	start   time.Time
+	reached bool // the arguments were accepted
 }
 
 type callKey struct{}
@@ -90,7 +96,7 @@ func (s *server) check(d Deps) mcp.Middleware {
 			if !ok || r.Params == nil || s.schemas[r.Params.Name] == nil {
 				return next(ctx, method, req)
 			}
-			state := &callState{id: audit.NewCall()}
+			state := &callState{id: audit.NewCall(), start: time.Now()}
 			ctx = context.WithValue(ctx, callKey{}, state)
 			var args map[string]any
 			refuse := func(err error) (mcp.Result, error) {

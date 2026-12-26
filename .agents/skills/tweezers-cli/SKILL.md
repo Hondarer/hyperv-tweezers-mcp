@@ -67,6 +67,7 @@ tweezers call vm_exec vm=my-test-vm script=@check.ps1 --field stdout
 - Write `text` and `script` to a UTF-8 file and pass it with `@FILE`, or pass them with `@-` or `--json -` from standard input. They are refused as `KEY=VALUE`.
 - After a tool prints `image: PATH`, open that file to see the screen. If you cannot read it there, add `--image FILE` with a path in your working folder, and delete the file afterwards.
 - Look at the screen after each input before you send the next one.
+- If a command ends with exit code 3, the operation takes longer than 50 seconds and goes on. Do not repeat the command. Take the number in `operation` from the result and run `tweezers call vm_operation_status operation=NUMBER wait=true` until the exit code is no longer 3. It takes `--field` too.
 - With several sessions, select one with `--session NAME`.
 
 ### Finish
@@ -81,6 +82,7 @@ Table: Failures
 | --- | --- |
 | 1 | The tool reported an error on standard error. `tweezers_help` with the topic `policy` explains refusals. |
 | 2 | The command is wrong and no tool was called. |
+| 3 | The operation goes on. Get its result with `vm_operation_status`. |
 | 4 | No session is running, or it ended. Ask the user to start it. Look at the VM before you repeat an input. |
 | `standard input is not a terminal here` | The command was run in the shell of an agent. The user runs it in their own terminal. |
 

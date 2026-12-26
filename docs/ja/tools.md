@@ -15,6 +15,7 @@
 - [電源](#電源)
 - [チェックポイント](#チェックポイント)
 - [ゲストでのコマンド実行](#ゲストでのコマンド実行)
+- [長い処理の照会と中止](#長い処理の照会と中止)
 - [検証済みの範囲](#検証済みの範囲)
 - [制限](#制限)
 
@@ -36,10 +37,25 @@ Table: 結果の形式
 
 | 形式 | ツール |
 | --- | --- |
-| JSON。`structuredContent` と `content` のテキストの両方に入る | `vm_list`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_exec` |
-| 画面。大きさを書いたテキストと PNG の画像 | `vm_screenshot`、`vm_type`、`vm_key`、`vm_mouse` |
-| 結果を書いたテキスト | `vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete` |
+| JSON。`structuredContent` と `content` のテキストの両方に入る | `vm_list`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_exec`、`vm_operation_status`、`vm_operation_cancel` |
+| JSON と、結果を書いたテキスト。JSON は `structuredContent` に入る | `vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete` |
+| 画面。大きさを書いたテキスト、JSON のテキスト、PNG の画像の順に `content` に入る | `vm_screenshot`、`vm_type`、`vm_key`、`vm_mouse` |
 | Markdown のテキスト | `tweezers_help` |
+
+画面を返すツールは、`structuredContent` を使いません。`structuredContent` があると画像を捨てるエージェントがあるためです。
+
+Table: 画面を返すツールの JSON
+
+| フィールド | 説明 |
+| --- | --- |
+| `vm` | VM の名前 |
+| `sent` | 入力のツールで `true`。入力を送ったことを示す |
+| `typed` | `vm_type` で、文字として送った場合は `characters`、キーを押した場合は配列 (`us`、`jp`) |
+| `width`、`height` | 画面の大きさ (ピクセル) |
+| `settled` | [画面の変化を待った](#画面の変化を待つ) 場合に、変化が止まったか |
+| `screen_error` | 入力の後に画面を取得できなかった理由 |
+
+該当しないフィールドは省略します。
 
 シェルから [tweezers call](reference.md#call) で呼び出した場合は、画像を PNG ファイルに保存し、そのパスを表示します ([結果](cli-without-mcp.md#結果))。
 
@@ -49,7 +65,57 @@ Table: 結果の形式
 
 選択肢と範囲は、入力の定義 (`inputSchema`) にも書いてあります。`text`、`script`、`key` の長さと形だけは、定義に書かず、呼び出したときに確かめます。
 
-許可されていない操作のツールも一覧には表示され、呼び出すと、必要な起動オプションの名前を含むエラーを返します。
+許可されていない操作のツールも一覧には表示され、呼び出すと、必要な起動オプションの名前を含むエラーを返します。一覧から除く場合は、[--hide-disabled-tools](reference.md#ツールを隠すオプション) を付けて起動します。
+
+### 長い処理
+
+`vm_power`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_exec` は、呼び出しから 50[秒] 以内に応答します。応答を待つ時間に上限があるエージェントでも、結果を受け取れるようにするためです。50[秒] には、順番を待つ時間も含みます。終わらなかった場合は、処理を続けたまま番号を返します。
+
+```mermaid
+sequenceDiagram
+    participant A as エージェント
+    participant T as tweezers
+    participant V as VM
+    A->>T: vm_exec
+    T->>V: スクリプトを開始
+    Note over T: 50 秒が経過
+    T-->>A: state: running、operation: 7f3a91c2-12
+    A->>T: vm_operation_status (operation、wait: true)
+    V-->>T: スクリプトの終了
+    T-->>A: state: done と、vm_exec の結果
+```
+
+Figure: 50 秒を超えた処理の結果の受け取り方
+
+Table: 長い処理のツールに共通の JSON
+
+| フィールド | 説明 |
+| --- | --- |
+| `state` | `done` (終わった)、`running` (実行中)、`waiting` (順番を待っていて、まだ始まっていない) |
+| `operation` | 終わっていない処理の番号。[操作ログ](reference.md#操作ログ) の `call` と同じ値 |
+| `elapsed_seconds` | 終わっていない場合に、呼び出しからの秒数 |
+| `percent` | 終わっていない場合に、Hyper-V が報告した処理の割合。分からなければ省略する |
+| `message` | 結果か、次にすることの説明。`vm_exec` と `vm_checkpoint_create` が終わった場合は省略する |
+
+```json
+{
+  "state": "running",
+  "operation": "7f3a91c2-12",
+  "elapsed_seconds": 50,
+  "message": "The operation goes on. Call vm_operation_status with this operation and wait=true for its result."
+}
+```
+
+CodeBlock: 番号を返すときの結果の例
+
+- 結果は [vm_operation_status](#vm_operation_status) で受け取ります。元のツールを呼び直すと、同じ操作を 2 回行うことになります。
+- 番号を返した後は、呼び出しや接続が終わっても処理を続けます。`tweezers` かセッションが終わると、番号と結果は失われ、動いている `vm_exec` は中止されます。Hyper-V の処理は最後まで進みます。
+- 番号を返す前に呼び出しを取り消すと、`vm_exec` は中止します。電源とチェックポイントの操作は、Hyper-V に要求した後なら最後まで進みます。
+- 番号を返した処理のうち、終わっていないものは 20 件までです。20 件ある間は、新しい長い処理を断ります。
+
+#### 進捗の通知
+
+呼び出しに `progressToken` を付けたエージェントには、待っている間、5[秒] ごとに MCP の進捗の通知を送ります。`progress` は経過した秒数です。`message` に、順番を待っているか実行中かと、分かる場合は `running in Hyper-V: 50%` のように割合を書きます。割合は一度に大きく変わることがあり、残り時間の目安にはなりません。
 
 ### 画面の変化を待つ
 
@@ -71,9 +137,10 @@ Table: ツールの注釈
 
 | 注釈 | ツール |
 | --- | --- |
-| `readOnlyHint: true` | `tweezers_help`、`vm_list`、`vm_screenshot`、`vm_checkpoint_list` |
+| `readOnlyHint: true` | `tweezers_help`、`vm_list`、`vm_screenshot`、`vm_checkpoint_list`、`vm_operation_status` |
 | `destructiveHint: false` | `vm_checkpoint_create` |
-| `destructiveHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_exec` |
+| `destructiveHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_exec`、`vm_operation_cancel` |
+| `openWorldHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_exec`。ゲストの中から、ほかの機器やサービスに作用する場合がある |
 
 ## ツール一覧
 
@@ -95,6 +162,10 @@ Table: ツール一覧
 | `vm_checkpoint_apply` | チェックポイントの状態に戻す | `--allow-checkpoint` |
 | `vm_checkpoint_delete` | `tweezers` が作ったチェックポイントを削除する | `--allow-checkpoint` |
 | `vm_exec` | Windows ゲストで PowerShell のスクリプトを実行する | `--allow-exec` |
+| `vm_operation_status` | 長い処理の状態か結果を返す | なし |
+| `vm_operation_cancel` | 長い処理になった `vm_exec` を中止する | `--allow-exec` |
+
+`--allow-power` と `--allow-checkpoint` は、[操作を選んで許可](reference.md#操作を選ぶ許可) できます。
 
 ## 使い方の案内
 
@@ -133,7 +204,7 @@ Table: vm_list の結果
 | --- | --- |
 | `vms` | VM の配列。各要素は `id`、`name`、`state` |
 | `hidden` | ホストにある、許可されていない VM の数 |
-| `permitted` | 画面の取得のほかに許可された操作の配列。`input`、`power`、`checkpoint`、`exec` のうち該当するもの |
+| `permitted` | 画面の取得のほかに許可された操作。`input` と `exec` は真偽値、`power` と `checkpoint` は許可された操作の配列 |
 
 `state` は `running`、`off`、`saved`、`paused`、`starting`、`stopping` のいずれかです。そのほかの状態は `other (番号)` と表示します。
 
@@ -141,7 +212,7 @@ Table: vm_list の結果
 {
   "vms": [{"id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "name": "my-test-vm", "state": "running"}],
   "hidden": 2,
-  "permitted": ["input", "power"]
+  "permitted": {"input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": []}
 }
 ```
 
@@ -158,7 +229,7 @@ Table: vm_screenshot の引数
 | `vm` | 文字列 | ○ | VM の名前か ID |
 | `wait` | 真偽値 | | `true` なら、[画面の変化が止まるまで待つ](#画面の変化を待つ)。既定は `false` |
 
-テキストには、`my-test-vm: 1024x768 pixels` のように、VM の名前と画面の大きさ (ピクセル) を書きます。
+テキストには、`my-test-vm: 1024x768 pixels` のように、VM の名前と画面の大きさ (ピクセル) を書きます。続くテキストに、同じ内容を [JSON](#結果の形式) で書きます。
 
 ### vm_type
 
@@ -178,7 +249,7 @@ Table: vm_type の引数
 - Linux ゲストでは、文字の代わりにキーを押します。`layout` を省略すると英語配列 (`us`) になります。日本語配列のゲストでは `jp` を指定します。
 - 起動の直後など、ゲストが Windows かどうかを判別できない間は、ASCII 以外の入力をエラーにします。
 
-テキストには、画面の大きさの後に、文字として送ったか、どの配列のキーを押したかを書きます。
+最初のテキストには、画面の大きさの後に、文字として送ったか、どの配列のキーを押したかを書きます。
 
 ```text
 my-test-vm: 1024x768 pixels; the text was sent as characters
@@ -271,7 +342,7 @@ Table: vm_mouse の引数
 
 ### vm_power
 
-VM の電源を操作し、終わるまで待ちます。待つ時間の上限は 300[秒] です。
+VM の電源を操作し、終わるまで待ちます。待つ時間の上限は 300[秒] です。50[秒] を超えると、[番号を返して続けます](#長い処理)。
 
 Table: vm_power の引数
 
@@ -297,11 +368,11 @@ Table: vm_power の操作
 チェックポイントは、VM の状態を保存しておき、あとで戻すための Hyper-V の機能です。
 
 `checkpoint` には、チェックポイントの名前か ID を指定します。名前は大文字と小文字を区別します。同じ名前のものが複数ある場合はエラーになるため、ID を使います。  
-作成、適用、削除を待つ時間の上限は 300[秒] です。上限に達しても Hyper-V の処理は続くため、`vm_checkpoint_list` で結果を確かめてからやり直してください。
+作成、適用、削除を待つ時間の上限は 300[秒] です。50[秒] を超えると、[番号を返して続けます](#長い処理)。上限に達しても Hyper-V の処理は続くため、`vm_checkpoint_list` で結果を確かめてからやり直してください。
 
 ### vm_checkpoint_list
 
-チェックポイントの一覧を、作成日時の古い順に返します。引数は `vm` だけです。
+チェックポイントの一覧を、作成日時の古い順に返します。引数は `vm` だけです。ほかの操作の終わりを待たないため、作成の途中では、名前と印が付く前のチェックポイントが現れることがあります。
 
 Table: checkpoints の各要素
 
@@ -316,7 +387,7 @@ Table: checkpoints の各要素
 
 ### vm_checkpoint_create
 
-チェックポイントを作り、作ったものを `checkpoints` に入れて返します。
+チェックポイントを作り、作ったものを `checkpoints` に入れて返します。ほかのフィールドは [長い処理](#長い処理) と共通です。
 
 Table: vm_checkpoint_create の引数
 
@@ -361,6 +432,8 @@ Table: vm_exec の引数
 | `script` | 文字列 | ○ | Windows PowerShell のスクリプト。1〜100000 バイト |
 | `timeout_seconds` | 整数 | | 時間の上限 (秒)。1〜600。省略すると 60 |
 
+50[秒] を超えると、[番号を返して続けます](#長い処理)。次のフィールドは、スクリプトが終わった場合 (`state` が `done`) に入ります。
+
 Table: vm_exec の結果
 
 | フィールド | 説明 |
@@ -380,12 +453,41 @@ Table: vm_exec の結果
 
 ```json
 {
+  "state": "done",
   "stdout": "Windows 11 Pro",
   "failed": false
 }
 ```
 
 CodeBlock: vm_exec の結果の例
+
+## 長い処理の照会と中止
+
+番号を返した [長い処理](#長い処理) を扱います。
+
+### vm_operation_status
+
+処理が終わっていれば結果を、終わっていなければ状態を返します。
+
+Table: vm_operation_status の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `operation` | 文字列 | ○ | 処理の番号 |
+| `wait` | 真偽値 | | `true` なら、終わるまで最大 50[秒] 待つ。既定は `false` |
+
+- 処理が終わっていれば、元のツールと同じ結果に、`operation`、`tool` (元のツール)、`vm` (VM の名前) を加えて返します。失敗していれば、元のツールと同じエラーを返します。
+- 結果は、終わってから 10 分間、新しいものから 20 件まで残し、何度でも読めます。`vm_exec` の出力は秘密を含む場合があるため、メモリだけに置き、ファイルには書きません。
+- 知らない番号と、結果が残っていない番号は、エラーになります。
+
+### vm_operation_cancel
+
+`vm_exec` のスクリプトを中止します。引数は `operation` だけです。`message` に、中止したことを書いて返します。
+
+- 順番を待っているスクリプトは、実行せずに終わります。
+- 中止したスクリプトの出力は失われます。スクリプトが起動したプログラムは、動き続ける場合があります。
+- 中止した処理を `vm_operation_status` で調べると、中止したことを書いたエラーを返します。
+- 電源とチェックポイントの操作、終わった処理は中止できず、エラーになります。
 
 ## 検証済みの範囲
 
@@ -414,6 +516,9 @@ Table: 検証済みの範囲
 | 並行して呼び出した入力と画面の組、引数の誤りの拒否、`vm_exec` の出力の上限 | 検証済 | 自動テストと実機 (同じホスト。Windows ゲスト、第 2 世代)。実機では、2 つのプロセスから同時に送った入力がすべて画面を返すこと、3000 件のエラーと 200000 行の出力を既定の時間内に切り詰めて返すことを確認 |
 | チェックポイントの印: VM のメモを残した追記と、印がない場合、ID が違う場合の削除の拒否 | 検証済 | 同じホスト。停止中の VM、第 2 世代 |
 | ほかのプログラムが同時にチェックポイントを作った場合の、作成したものの特定 | 未検証 | 特定の規則は `tweezers-worker.exe` の自己診断で確認。実際の競合は未確認 |
+| 長い処理: 60 秒を超える `vm_exec` の番号と結果、順番待ち、`vm_operation_cancel` での中止、進捗の通知 | 検証済 | 自動テストと実機 (同じホスト。Windows ゲスト、第 2 世代)。実機では、中止した後にゲストのスクリプトが動いていないことと、稼働中の VM の標準チェックポイントの作成で割合の通知が届くことを確認 |
+| 一部の操作だけを許可した場合の、電源とチェックポイントの操作の拒否、`--hide-disabled-tools` でのツールの一覧 | 検証済 | 同上 |
+| Codex CLI と Claude Code で、画面を返すツールの画像がモデルに渡ること | 未検証 | なし。`structuredContent` を使わない形は自動テストで確認 |
 | `tweezers_help` と help のリソース | 検証済 | 自動テストと、Windows 11 で標準入出力から呼び出して確認 |
 | Wayland の Linux ゲストの文字列、キー、クリック | 検証済 | 同じホスト。Oracle Linux 9 (GNOME)。文字列は端末に日本語配列で入力 |
 | Linux ゲストの文字コンソールへの、`slow` の有無それぞれの `vm_type` と、ASCII 以外の入力の拒否 | 検証済 | 同じホスト。Ubuntu 22.04、第 2 世代、英語配列。ASCII の 200 文字を `slow` なしで 3 回、`slow` を指定して 1 回入力し、すべて一致 |
@@ -438,5 +543,8 @@ Table: 検証済みの範囲
 - `vm_exec` が使えるのは Windows ゲストだけです。コンソールの文字コードと異なる UTF-8 を出力するプログラムでは、文字化けすることがあります。
 - `vm_exec` が順番に実行するのは、同じユーザーの `tweezers` からの呼び出しだけです。ほかのプログラムやユーザーが同じ VM に PowerShell Direct で同時に接続すると、`資格情報が無効です` などのエラーで失敗することがあります。
 - `vm_exec` のスクリプトの中の `Invoke-Expression` で `exit` を実行すると、終了コードは分かりません。この場合は `failed` が `true` になります。
+- 電源とチェックポイントの操作は、始まると中止できません。
+- 長い処理の結果は、`tweezers` を起動し直すと読めません。
+- 画面を返すツールの画像が、エージェントのモデルに渡るかどうかは、エージェントの作りによります。
 - マウスのドラッグはできません。
 - ゲストとのファイルのコピーは提供していません。

@@ -21,34 +21,21 @@ type manager struct{ calls []worker.Request }
 func (m *manager) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
 	m.calls = append(m.calls, req)
 	switch req.Op {
-	case "checkpoints":
-		return &worker.Response{Checkpoints: []worker.Checkpoint{
-			{ID: "c-1", Name: "user's"}, {ID: "c-2", Name: "mine", Own: true}, {ID: "c-3", Name: "twin", Own: true}, {ID: "c-4", Name: "twin", Own: true}}}, nil
 	case "checkpoint_create":
 		return &worker.Response{Checkpoints: []worker.Checkpoint{{ID: "c-5", Name: req.Text, Own: true}}}, nil
 	}
 	return &worker.Response{}, nil
 }
 
-// changes returns the calls other than listing.
-func (m *manager) changes() (out []worker.Request) {
-	for _, r := range m.calls {
-		if r.Op != "checkpoints" {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 func manageDeps(m *manager, p policy.Policy) Deps {
 	p.AllowVMs = []string{"lab"}
-	return Deps{Worker: &fake{}, Manage: m, Policy: p, Exec: func(context.Context, worker.VM, string, time.Duration) (*guest.Result, error) {
+	return Deps{Worker: &fake{}, Manage: m, Policy: p, Exec: func(context.Context, worker.VM, string, time.Duration, func()) (*guest.Result, error) {
 		return nil, errors.New("exec was called")
 	}}
 }
 
 func TestManage(t *testing.T) {
-	all := policy.Policy{AllowPower: true, AllowCheckpoint: true}
+	all := policy.Policy{AllowPower: policy.Actions{All: true}, AllowCheckpoint: policy.Actions{All: true}}
 	for name, c := range map[string]struct {
 		p    policy.Policy
 		tool string
@@ -57,12 +44,12 @@ func TestManage(t *testing.T) {
 	}{
 		"start":                     {all, "vm_power", map[string]any{"vm": "lab", "action": "start"}, "power "},
 		"unknown power action":      {all, "vm_power", map[string]any{"vm": "lab", "action": "explode"}, ""},
-		"power not permitted":       {policy.Policy{AllowCheckpoint: true, AllowInput: true, AllowExec: true}, "vm_power", map[string]any{"vm": "lab", "action": "start"}, ""},
+		"power not permitted":       {policy.Policy{AllowCheckpoint: policy.Actions{All: true}, AllowInput: true, AllowExec: true}, "vm_power", map[string]any{"vm": "lab", "action": "start"}, ""},
 		"power of another VM":       {all, "vm_power", map[string]any{"vm": "prod", "action": "start"}, ""},
 		"create":                    {all, "vm_checkpoint_create", map[string]any{"vm": "lab", "name": "x"}, "checkpoint_create "},
 		"create without a name":     {all, "vm_checkpoint_create", map[string]any{"vm": "lab", "name": ""}, ""},
 		"create with a long name":   {all, "vm_checkpoint_create", map[string]any{"vm": "lab", "name": strings.Repeat("x", 101)}, ""},
-		"checkpoints not permitted": {policy.Policy{AllowPower: true, AllowInput: true, AllowExec: true}, "vm_checkpoint_create", map[string]any{"vm": "lab", "name": "x"}, ""},
+		"checkpoints not permitted": {policy.Policy{AllowPower: policy.Actions{All: true}, AllowInput: true, AllowExec: true}, "vm_checkpoint_create", map[string]any{"vm": "lab", "name": "x"}, ""},
 		"apply by name":             {all, "vm_checkpoint_apply", map[string]any{"vm": "lab", "checkpoint": "user's"}, "checkpoint_apply c-1"},
 		"apply by ID":               {all, "vm_checkpoint_apply", map[string]any{"vm": "lab", "checkpoint": "C-3"}, "checkpoint_apply c-3"},
 		"apply a shared name":       {all, "vm_checkpoint_apply", map[string]any{"vm": "lab", "checkpoint": "twin"}, ""},
@@ -75,7 +62,7 @@ func TestManage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := &manager{}
 			res, text := call(t, connect(t, manageDeps(m, c.p)), c.tool, c.args)
-			got := m.changes()
+			got := m.calls
 			if c.want == "" {
 				if !res.IsError || len(got) != 0 {
 					t.Errorf("not refused: %s; sent %+v", text, got)
@@ -98,7 +85,7 @@ func TestExec(t *testing.T) {
 	defer l.Close()
 	d := manageDeps(&manager{}, policy.Policy{AllowExec: true})
 	d.Audit = l
-	d.Exec = func(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error) {
+	d.Exec = func(ctx context.Context, vm worker.VM, script string, timeout time.Duration, _ func()) (*guest.Result, error) {
 		if vm.ID != labID {
 			t.Errorf("VM = %+v", vm)
 		}

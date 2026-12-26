@@ -75,7 +75,7 @@ CodeBlock: ソースの構成
 
 Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hyper-V の管理機能 (WMI) を、`System.Management` で扱うためです。
 
-2 つの実行ファイルは、標準入出力で 1 行に 1 つの JSON を送り合います。型は `internal/worker/protocol.go` と `worker/Protocol.cs` で一致させます。互換性のない変更をした場合は、`protocol.go` と `worker/Program.cs` の版を両方とも上げます。
+2 つの実行ファイルは、標準入出力で 1 行に 1 つの JSON を送り合います。1 つの要求に 1 つの応答を返しますが、時間のかかる処理では、応答の前に `{"id":7,"progress":50}` の形の途中の行を何度か返します。型は `internal/worker/protocol.go` と `worker/Protocol.cs` で一致させます。互換性のない変更をした場合は、`protocol.go` と `worker/Program.cs` の版を両方とも上げます。
 
 ## 設計上の約束
 
@@ -84,7 +84,9 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 - **秘密を外に出さない**: 入力した文字列、スクリプト、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。パスワードを含む場合がある引数は `internal/tools/secret.go` に定め、`call` はコマンド ラインから受け取りません。
 - **引数は SDK より先に確かめる**: Go SDK のエラーは、渡された値や知らない引数の名前を引用します。`internal/tools/args.go` が、ツールの処理の前に入力の定義と照合し、値を含まないエラーを返して記録します。`call` も同じ処理を使います。
 - **昇格したセッションにファイルを書かせない**: セッションのフォルダーは、昇格していないプログラムも書き換えられます。画像は `call` の側が書き、セッションは、リンクをたどらない `os.Root` で画像だけを削除します。
-- **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。
+- **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。利用者が `--hide-disabled-tools` を付けた場合だけ除きます。
+- **50 秒以内に応答する**: 60 秒で応答を諦めるエージェントがあるためです。それより長くかかる場合があるツールは、`internal/tools/operations.go` の `run` で処理を実行し、番号を返して続けます。
+- **画面を返すツールで `structuredContent` を使わない**: あると画像を捨てるエージェントがあるためです。JSON は `content` のテキストに書きます。
 - **既存のものを消さない**: 削除できるチェックポイントは、`tweezers` が作った印のあるものだけです。
 - **英語で書く**: コメント、ツールの説明、エラー、help は英語です。文書の書き方は、repo の `AGENTS.md` に定めています。
 
@@ -92,7 +94,7 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 
 1. 必要なら、`worker/` に操作を加え、`internal/worker/protocol.go` と `worker/Protocol.cs` を直します。
 2. `internal/tools/` で、入力の型、説明、注釈を書き、`addTool` で登録します。引数の説明は `jsonschema` のタグに、選択肢と範囲は `addTool` の引数 (`oneOf`、`between` など) に、コードの定数を使って書きます。秘密を含む場合がある引数には、選択肢や範囲を書きません。接続する側のプログラムが、値を引用したエラーを表示する場合があるためです。
-3. `admit` で許可の確認と記録を行います。新しい許可が要る場合は、`internal/policy` と `cmd/tweezers/main.go` にオプションを加えます。
+3. `admit` で許可の確認と記録を行います。新しい許可が要る場合は、`internal/policy` と `cmd/tweezers/main.go` にオプションを加えます。どの許可で使えるかを `internal/tools/tools.go` の `offers` にも書きます。
 4. 許可されていない場合、引数が誤っている場合、記録できない場合のテストを加えます。
 5. `internal/tools/help/overview.md` の表と、関係する話題に書き加えます。
 6. `docs/ja/tools.md`、`docs/ja/reference.md`、`README.md` を直し、同じコミットで英訳に反映します。
@@ -123,15 +125,15 @@ Table: テストの内容
 | 対象 | 内容 |
 | --- | --- |
 | `cmd/tweezers` | コマンド ラインの出力先と終了コード、`register` の出力、文書のツール名とオプション名 |
-| `internal/tools` | ツールの許可、記録、引数の確認、入力の定義、並行した入力の順番、help |
+| `internal/tools` | ツールの許可、記録、引数の確認、入力の定義、並行した入力の順番、長い処理の番号と結果と中止、進捗の通知、help |
 | `internal/session` | セッションの開始と終了、フォルダーのアクセス権、画像の削除 |
 | `internal/cli` | セッションを通した許可、操作ログ、引数の変換、画像の保存、終了コード、秘密がエラーに出ないこと |
 | `internal/doclinks` | 文書のリンク |
 | `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
 | `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、出力の上限。ゲストの代わりに、ホストの別のプロセスで実行する |
-| `internal/policy` | VM の名前と ID の照合 |
+| `internal/policy` | VM の名前と ID の照合、操作を選ぶ許可 |
 | `internal/vmlock` | 同じプロセスと別のプロセスとの順番待ち |
-| `internal/worker` | `tweezers-worker` との通信、要求の順番、時間切れ、取り消し、画面の変換 |
+| `internal/worker` | `tweezers-worker` との通信、途中の行、要求の順番、時間切れ、取り消し、画面の変換 |
 | `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出しと、作成したチェックポイントを特定する処理 |
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。

@@ -155,7 +155,8 @@ CodeBlock: Claude Code への登録
       "mcp__tweezers__tweezers_help",
       "mcp__tweezers__vm_list",
       "mcp__tweezers__vm_screenshot",
-      "mcp__tweezers__vm_checkpoint_list"
+      "mcp__tweezers__vm_checkpoint_list",
+      "mcp__tweezers__vm_operation_status"
     ]
   }
 }
@@ -269,7 +270,7 @@ Table: 症状と対処
 | `the worker was not found` と表示される | `tweezers-worker.exe` を `tweezers.exe` と同じフォルダーに置く |
 | `the protocol versions differ` と表示される | 2 つの実行ファイルを、同じリリースのものにそろえる |
 | VM が `does not exist or is not allowed` になる | `--allow-vm` の名前を確かめ、登録を直してサーバーを起動し直す |
-| ツールが `this is disabled` を返す | 表示されたオプションを登録に加えて、サーバーを起動し直す |
+| ツールが `is not permitted` を返す | 表示されたオプションを登録に加えて、サーバーを起動し直す |
 | Linux ゲストで、入力した記号が変わる | ゲストのキーボード配列に合わせて `layout` を指定させる ([vm_type](tools.md#vm_type)) |
 | Windows ゲストの PowerShell に、入力した文字が出ない | PSReadLine を外した PowerShell を開いて入力させる ([PowerShell のプロンプトへの入力](tools.md#powershell-のプロンプトへの入力)) |
 | メモ帳などで、入力した文字の一部が欠ける | `slow` を指定させる ([文字が欠ける場合](tools.md#文字が欠ける場合)) |

@@ -56,3 +56,35 @@ func TestNameThatIsAnID(t *testing.T) {
 		}
 	}
 }
+
+func TestActions(t *testing.T) {
+	var power Actions
+	for _, value := range []string{"turn_off", "start,turn_off"} {
+		if err := power.Add(value, PowerActions); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, value := range []string{"", "start,", "start, shutdown", "list", "START", "false"} {
+		if err := power.Add(value, PowerActions); err == nil {
+			t.Errorf("%q was accepted", value)
+		}
+	}
+	if got := power.Of(PowerActions); !slices.Equal(got, []string{"start", "turn_off"}) {
+		t.Errorf("permitted: %q", got)
+	}
+	p := Policy{AllowPower: power, AllowCheckpoint: Actions{All: true}, AllowInput: true}
+	for need, want := range map[Permission]string{
+		Power("start"): "", Power("turn_off"): "", Power("shutdown"): "--allow-power=shutdown", Power("bogus"): "--allow-power=bogus",
+		Checkpoint("list"): "", Checkpoint("delete"): "", Checkpoint("start"): "--allow-checkpoint=start",
+		Input: "", Exec: "by adding --allow-exec to", {}: "is not permitted",
+	} {
+		if err := p.Check(need); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("Check(%+v) = %v, want %q", need, err, want)
+		}
+	}
+	for _, need := range []Permission{Input, Exec, Power("start"), Checkpoint("list")} {
+		if (Policy{}).Check(need) == nil {
+			t.Errorf("the zero policy permits %+v", need)
+		}
+	}
+}

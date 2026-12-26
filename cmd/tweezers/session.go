@@ -18,7 +18,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/cli"
-	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/session"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
 )
@@ -140,12 +139,7 @@ func startSession(o options, name string, stdout io.Writer) error {
 	state := session.State{
 		Name: name, PID: os.Getpid(), Started: time.Now().Truncate(time.Second), Version: version.Version,
 		Elevated:   windows.GetCurrentProcessToken().IsElevated(),
-		AllowedVMs: append([]string{}, o.policy.AllowVMs...), Permitted: []policy.Permission{},
-	}
-	for _, p := range policy.Permissions {
-		if o.policy.Check(p) == nil {
-			state.Permitted = append(state.Permitted, p)
-		}
+		AllowedVMs: append([]string{}, o.policy.AllowVMs...), Permitted: o.policy.Permitted(),
 	}
 	if o.auditLog != "" {
 		if state.AuditLog, err = filepath.Abs(o.auditLog); err != nil {
@@ -171,8 +165,17 @@ func describe(w io.Writer, s session.State) {
 		fmt.Fprintf(w, "  VMs:        %s\n", strings.Join(s.AllowedVMs, ", "))
 	}
 	permitted := "view the screen"
-	for _, p := range s.Permitted {
-		permitted += ", " + string(p)
+	if s.Permitted.Input {
+		permitted += ", input"
+	}
+	if len(s.Permitted.Power) != 0 {
+		permitted += ", power (" + strings.Join(s.Permitted.Power, ", ") + ")"
+	}
+	if len(s.Permitted.Checkpoint) != 0 {
+		permitted += ", checkpoint (" + strings.Join(s.Permitted.Checkpoint, ", ") + ")"
+	}
+	if s.Permitted.Exec {
+		permitted += ", exec"
 	}
 	fmt.Fprintf(w, "  permitted:  %s\n", permitted)
 	if s.AuditLog == "" {

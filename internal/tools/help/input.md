@@ -3,6 +3,7 @@
 ## Screen
 
 - `vm_screenshot` returns the screen as an image, with its size in pixels as text. The VM must be running.
+- A second text holds the same as JSON: `width`, `height`, and `settled`, which is `false` if the screen was still changing.
 - Set `wait` to `true` to wait until the screen stops changing. If it keeps changing, the image is returned anyway and the text says so.
 - The input tools wait in the same way and return the screen, so a separate `vm_screenshot` after an input is rarely needed. If something takes longer, such as a program that starts slowly, call `vm_screenshot` again.
 - Calls of the input tools for the same VM run one at a time, each with the screen after it. The returned screen does not show the input of another call, but people and programs in the VM can still change it.

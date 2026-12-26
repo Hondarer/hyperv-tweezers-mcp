@@ -16,7 +16,7 @@ import (
 
 func TestRunReportsFailure(t *testing.T) {
 	// Goes through the whole host side; no VM has this ID.
-	_, err := Run(t.Context(), cred.Credential{VMID: "00000000-0000-0000-0000-000000000001", User: "u", Password: "s3cret 秘密"}, "1", 30*time.Second)
+	_, err := Run(t.Context(), cred.Credential{VMID: "00000000-0000-0000-0000-000000000001", User: "u", Password: "s3cret 秘密"}, "1", 30*time.Second, func() {})
 	if err == nil || !strings.HasPrefix(err.Error(), "PowerShell Direct failed: ") || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("err = %v", err)
 	}

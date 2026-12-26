@@ -1,9 +1,10 @@
 // Package worker runs tweezers-worker, the .NET process that operates Hyper-V, and talks to it with one
-// JSON message per line. The types mirror worker/Protocol.cs.
+// JSON message per line. The types mirror worker/Protocol.cs. Lines that tell only the progress of a request may come
+// before its response.
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 4
+const ProtocolVersion = 5
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
@@ -23,11 +24,16 @@ type Request struct {
 	Delta      int      `json:"delta,omitempty"`
 	SettleMs   int      `json:"settleMs,omitempty"`
 	TimeoutMs  int      `json:"timeoutMs,omitempty"`
+
+	// Watch is called with -1 when the request is sent after it waited for its turn, and with the percentage each
+	// time that Hyper-V reports a higher one. It must not block. Calls can come after Call returned for a canceled ctx.
+	Watch func(percent int) `json:"-"`
 }
 
 // Response is the result of the request with the same ID.
 type Response struct {
 	ID          int64        `json:"id"`
+	Progress    *int         `json:"progress,omitempty"` // percentage; the line is not the response
 	Error       string       `json:"error"`
 	Hello       *Hello       `json:"hello"`
 	VMs         []VM         `json:"vms"`

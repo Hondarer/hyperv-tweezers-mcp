@@ -17,9 +17,11 @@ tweezers operates Hyper-V virtual machines (VMs) from the host. It reads the scr
 | Return to a checkpoint | `vm_checkpoint_apply` | `--allow-checkpoint` |
 | Delete a checkpoint that tweezers created | `vm_checkpoint_delete` | `--allow-checkpoint` |
 | Run PowerShell in a Windows guest | `vm_exec` | `--allow-exec` and a stored account |
+| Get the result of an operation that takes longer than 50 seconds | `vm_operation_status` | nothing |
+| Stop such a script of `vm_exec` | `vm_operation_cancel` | `--allow-exec` |
 | Read these guides | `tweezers_help` | nothing |
 
-All tools are registered even when they are not permitted. The error of such a tool names the option that the user can add.
+The user can permit only some actions of `--allow-power` and `--allow-checkpoint`. By default, all tools are in the list even when they are not permitted, and the error of such a tool names the option that the user can add. With `--hide-disabled-tools`, the list holds only what is permitted.
 
 ## Recommended workflow
 
@@ -28,6 +30,17 @@ All tools are registered even when they are not permitted. The error of such a t
 3. Use `vm_exec` for what can be done with a command. It returns text, which is more reliable than reading a screen.
 4. Use the screen, keyboard and mouse for the rest: the sign-in screen, UAC prompts, installers, and other programs with windows.
 5. Look at the screen that an input tool returns before you send the next input.
+
+## Operations that take long
+
+`vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` and `vm_exec` answer within 50 seconds. If the operation is not finished by then, it goes on, and the result holds `state` (`running`, or `waiting` for its turn) and its number in `operation`.
+
+1. Call `vm_operation_status` with this `operation` and `wait` set to `true`. It returns when the operation is finished, or after 50 seconds at the latest.
+2. Repeat this until `state` is `done`. The result is then that of the first tool. If the operation failed, you get its error.
+
+Do not call the first tool again meanwhile: it would do the operation twice. The results are kept only for some minutes and only while tweezers runs.
+
+## Before a change
 
 Before a change that is hard to undo, create a checkpoint (see topic `power`).
 

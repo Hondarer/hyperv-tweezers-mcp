@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func TestRegistrationInPowerShell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"--mcp", "--allow-vm", "My Test VM", "--allow-vm", "it's ‘a’ $env:X `n; (1,2) & | > @{} # テスト", "--allow-vm", "%PATH%"}
+	args := []string{"--mcp", "--allow-power=start,shutdown", "--allow-vm", "My Test VM", "--allow-vm", "it's ‘a’ $env:X `n; (1,2) & | > @{} # テスト", "--allow-vm", "%PATH%"}
 	line, err := registration("claude", "lab", `C:\Program Files\tw\tweezers.exe`, args)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +130,34 @@ func TestRegistrationInPowerShell(t *testing.T) {
 			} else if !slices.Equal(got, want) {
 				t.Errorf("%s %s:\n  got  %q\n  want %q", shell, filepath.Base(file), got, want)
 			}
+		}
+	}
+}
+
+// The registration permits what the options permit. An option without a value stays one, so that it also covers the
+// actions that a later version adds.
+func TestRegisterActions(t *testing.T) {
+	for _, c := range []struct{ given, want string }{
+		{"", ""},
+		{"--allow-power", "--allow-power"},
+		{"--allow-power=turn_off,start", "--allow-power=start,turn_off"},
+		{"--allow-power=start --allow-power=start,shutdown", "--allow-power=start,shutdown"},
+		{"--allow-power=start,shutdown,restart,turn_off", "--allow-power=start,shutdown,restart,turn_off"},
+		{"--allow-power=start --allow-power", "--allow-power"},
+		{"--allow-checkpoint=list,create --allow-power", "--allow-power --allow-checkpoint=list,create"},
+		{"--hide-disabled-tools --allow-exec", "--allow-exec --hide-disabled-tools"},
+	} {
+		o, _, err := parse(append([]string{"--mcp"}, strings.Fields(c.given)...))
+		if err != nil {
+			t.Errorf("%s: %v", c.given, err)
+			continue
+		}
+		argv, err := o.args()
+		if got := strings.Join(argv[1:], " "); err != nil || got != c.want {
+			t.Errorf("%s: got %s, want %s", c.given, got, c.want)
+		}
+		if again, _, err := parse(argv); err != nil || !reflect.DeepEqual(again.policy.Permitted(), o.policy.Permitted()) {
+			t.Errorf("%s: the registration permits %+v", c.given, again.policy.Permitted())
 		}
 	}
 }

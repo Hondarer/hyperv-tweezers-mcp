@@ -7,6 +7,9 @@ namespace Tweezers.Worker;
 /// <summary>Power and checkpoint operations. They can take minutes.</summary>
 internal sealed partial class HyperV
 {
+    /// <summary>Gets the percentage that Hyper-V reports while an operation runs. The steps are coarse.</summary>
+    public Action<int>? Progress { get; set; }
+
     /// <summary>
     /// The line in the notes of a checkpoint that tells the ones of tweezers from others. It holds the ID of the
     /// checkpoint, so that notes which someone copied to another checkpoint do not make that one deletable.
@@ -225,6 +228,8 @@ internal sealed partial class HyperV
         while (true)
         {
             job.Get();
+            if (job["PercentComplete"] is ushort percent)
+                Progress?.Invoke(percent);
             switch ((ushort)job["JobState"])
             {
                 case 7 or 32768: // completed, completed with warnings

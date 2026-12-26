@@ -45,7 +45,7 @@ func start(t *testing.T, name string, canceled chan<- struct{}) func() error {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, ended := make(chan struct{}), make(chan error, 1)
-	state := State{Name: name, PID: 1, AllowedVMs: []string{"lab"}, Permitted: []policy.Permission{policy.Input}}
+	state := State{Name: name, PID: 1, AllowedVMs: []string{"lab"}, Permitted: policy.Policy{AllowInput: true}.Permitted()}
 	go func() { ended <- Serve(ctx, state, tools, func() { close(ready) }) }()
 	stop := func() error {
 		cancel()
@@ -81,7 +81,7 @@ func TestSession(t *testing.T) {
 	}
 	stopA := start(t, "a", nil)
 	start(t, "b", nil)
-	if s, err := Status("a"); err != nil || s.Name != "a" || !slices.Equal(s.AllowedVMs, []string{"lab"}) || !slices.Equal(s.Permitted, []policy.Permission{policy.Input}) {
+	if s, err := Status("a"); err != nil || s.Name != "a" || !slices.Equal(s.AllowedVMs, []string{"lab"}) || !s.Permitted.Input || s.Permitted.Exec || s.Permitted.Power == nil {
 		t.Errorf("status: %+v, %v", s, err)
 	}
 	if list, err := List(); err != nil || len(list) != 2 || list[0].Name != "a" || list[1].Name != "b" {

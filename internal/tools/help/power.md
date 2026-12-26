@@ -13,6 +13,7 @@
 
 - Prefer `shutdown` to `turn_off`. If the guest does not shut down, look at the screen: a program may wait for an answer.
 - `shutdown` and `restart` need the shutdown integration service in the guest. It is not available while the guest starts.
+- The user can permit only some of the actions. `permitted` in the result of `vm_list` tells which.
 - A power operation does not block the screen tools: watch a slow one with `vm_screenshot`.
 
 ## Checkpoints
@@ -39,4 +40,6 @@ Apply a checkpoint only when the user agreed to lose the current state, or when 
 
 ## When an operation takes too long
 
-After the time limit, the tool returns an error but Hyper-V continues. Check the result with `vm_list` or `vm_checkpoint_list` before you try again.
+After 50 seconds, the tools answer with the number of the operation, which goes on. Call `vm_operation_status` with it and `wait` set to `true` for the result (topic `overview`). `percent` is what Hyper-V reports. It can jump, and does not tell the time that is left. Power and checkpoint operations cannot be stopped.
+
+After the time limit of the operation, you get an error but Hyper-V continues. Check the result with `vm_list` or `vm_checkpoint_list` before you try again.

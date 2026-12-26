@@ -1,5 +1,6 @@
 // tweezers-worker runs Hyper-V operations for tweezers. It reads one JSON request per line from standard
-// input and writes one JSON response per line to standard output, in order, until standard input ends.
+// input and writes one JSON response per line to standard output, in order, until standard input ends. Lines with only
+// the progress of a request can come before its response.
 // It does not decide what is allowed: the front end checks the allowlist before it sends a request.
 using System.Management;
 using System.Runtime.InteropServices;
@@ -7,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Tweezers.Worker;
 
-const int ProtocolVersion = 4;
+const int ProtocolVersion = 5;
 
 if (args is ["--self-test"])
     return SelfTest.Run();
@@ -30,6 +31,15 @@ while (input.ReadLine() is { } line)
         var request = JsonSerializer.Deserialize(line, ProtocolJson.Default.Request)
             ?? throw new OperationException("empty request");
         response.Id = request.Id;
+        // An operation can consist of several jobs that each count from 0, but the front end sees one rising percentage.
+        var reported = -1;
+        hyperv.Progress = percent =>
+        {
+            if (percent <= reported)
+                return;
+            reported = percent;
+            output.WriteLine(JsonSerializer.Serialize(new Response { Id = request.Id, Progress = percent }, ProtocolJson.Default.Response));
+        };
         Handle(request, response);
     }
     catch (OperationException e)
