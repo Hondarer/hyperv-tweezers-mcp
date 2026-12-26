@@ -34,11 +34,11 @@ tweezers credential set VM
 
 `failed` is `false` when only a program failed or an error did not end the script. Check `exit_code` and `stderr` too. Put `$ErrorActionPreference = 'Stop'` first to end the script at the first error.
 
-If the output is cut, narrow it in the script (`Select-Object -First`, `-Tail`) or write it to a file in the guest and read it in parts.
+The script runs to its end even if its output is over the limit. If the output is cut, narrow it in the script (`Select-Object -First`, `-Tail`) or write it to a file in the guest and read it in parts.
 
 ## Time limit
 
-Set `timeout_seconds` for scripts that take longer than the default. When the limit is reached, the session is closed and the output is lost, but programs that the script started may still run. For longer work, start it in the background in the guest, for example with a scheduled task, let it write to a file, and read that file with later calls.
+Set `timeout_seconds` for scripts that take longer than the default. Leave it out to use the default; 0 is an error. When the limit is reached, the session is closed and the output is lost, but programs that the script started may still run. For longer work, start it in the background in the guest, for example with a scheduled task, let it write to a file, and read that file with later calls.
 
 ## Encoding
 

@@ -6,16 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/audit"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/keys"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/vmlock"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
@@ -24,6 +27,11 @@ const (
 	timeoutMs = 10000 // how long to wait for that
 	maxText   = 500   // characters per vm_type call; with slow they take about half a minute
 	maxScroll = 50    // wheel steps per vm_mouse call
+)
+
+var (
+	layouts      = []string{"us", "jp"}
+	mouseActions = []string{"move", "click", "double_click", "right_click", "scroll"}
 )
 
 // Caller runs an operation on the host. *worker.Client implements it.
@@ -55,38 +63,40 @@ const instructions = `tweezers operates Hyper-V virtual machines from the host: 
 // NewServer returns the MCP server with all tools. Tools are registered even when they are
 // disabled, so that their error tells how to enable them.
 func NewServer(d Deps) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "tweezers", Title: "tweezers", Version: version.Version},
+	s := &server{schemas: map[string]*jsonschema.Schema{}}
+	s.Server = mcp.NewServer(&mcp.Implementation{Name: "tweezers", Title: "tweezers", Version: version.Version},
 		&mcp.ServerOptions{Instructions: instructions + "\n- Call tweezers_help for procedures and limits (topics: " + strings.Join(helpTopics, ", ") + ")."})
 
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name:        "vm_list",
 		Description: "List the Hyper-V virtual machines that the user allowed, with their ID and state.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, d.list)
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name:        "vm_screenshot",
 		Description: "Return the current screen of a running VM as an image, including the sign-in screen and UAC prompts.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, d.screenshot)
 	input := &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name:        "vm_type",
 		Description: "Type text into a VM as keystrokes. Use vm_key for Enter, Tab and other keys. Returns the screen after it stopped changing, and how the text was sent.",
 		Annotations: input,
-	}, d.typeText)
-	mcp.AddTool(s, &mcp.Tool{
+	}, d.typeText, oneOf("layout", layouts))
+	addTool(s, &mcp.Tool{
 		Name:        "vm_key",
 		Description: `Press a key or combination in a VM, such as "enter", "alt+f4", "win+r", "ctrl+/" or "ctrl+alt+delete". Letters and digits mean the key at that place on a US keyboard: with a German layout in the guest, "ctrl+y" arrives as Ctrl+Z. Returns the screen after it stopped changing.`,
 		Annotations: input,
-	}, d.key)
-	mcp.AddTool(s, &mcp.Tool{
+	}, d.key, oneOf("layout", layouts))
+	addTool(s, &mcp.Tool{
 		Name:        "vm_mouse",
 		Description: "Move the mouse pointer of a VM to a pixel and optionally click or scroll there. Returns the screen after it stopped changing.",
 		Annotations: input,
-	}, d.mouse)
+	}, d.mouse, atLeast("x", 0), atLeast("y", 0), oneOf("action", mouseActions), between("scroll", -maxScroll, maxScroll))
 	d.addManage(s)
 	d.addHelp(s)
-	return s
+	s.AddReceivingMiddleware(s.check(d))
+	return s.Server
 }
 
 type listOut struct {
@@ -103,7 +113,7 @@ type vmOut struct {
 
 func (d Deps) list(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, listOut, error) {
 	res, err := d.Worker.Call(ctx, worker.Request{Op: "list"})
-	if aerr := d.record(audit.Record{Tool: "vm_list"}, err); aerr != nil {
+	if aerr := d.record(ctx, audit.Record{Tool: "vm_list"}, err); aerr != nil {
 		return nil, listOut{}, aerr
 	}
 	out := listOut{VMs: []vmOut{}, Permitted: []policy.Permission{}}
@@ -129,11 +139,15 @@ type screenshotIn struct {
 
 func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screenshotIn) (*mcp.CallToolResult, any, error) {
 	vm, err := d.resolve(ctx, in.VM)
-	if aerr := d.record(audit.Record{Tool: "vm_screenshot", VM: in.VM, VMID: vm.ID}, err); aerr != nil {
-		return nil, nil, aerr
+	rec := audit.Record{Tool: "vm_screenshot", VM: in.VM, VMID: vm.ID}
+	if err := d.record(ctx, rec, err); err != nil {
+		return nil, nil, err
 	}
 	r, err := d.screen(ctx, vm, in.Wait)
-	return r, nil, err
+	if err != nil {
+		return nil, nil, d.record(ctx, rec, err)
+	}
+	return r, nil, nil
 }
 
 type typeIn struct {
@@ -145,7 +159,7 @@ type typeIn struct {
 
 func (d Deps) typeText(ctx context.Context, _ *mcp.CallToolRequest, in typeIn) (*mcp.CallToolResult, any, error) {
 	invalid := checkText(in.Text)
-	if invalid == nil && in.Layout != "" && in.Layout != "us" && in.Layout != "jp" {
+	if invalid == nil && in.Layout != "" && !slices.Contains(layouts, in.Layout) {
 		invalid = errors.New("unknown layout; use us or jp, or leave it out")
 	}
 	if invalid == nil && in.Layout != "" && strings.ContainsFunc(in.Text, func(r rune) bool { return r > unicode.MaxASCII }) {
@@ -226,10 +240,16 @@ func (d Deps) input(ctx context.Context, tool, name, detail string, req worker.R
 	if err != nil {
 		return nil, nil, err
 	}
+	// The screen that is returned must show this input and not that of another call.
+	unlock, err := vmlock.Lock(ctx, vmlock.Input, vm.ID)
+	if err != nil {
+		return nil, nil, d.record(ctx, rec, err)
+	}
+	defer unlock()
 	req.VM = vm.ID
 	res, err := d.Worker.Call(ctx, req)
 	if err != nil {
-		return nil, nil, d.record(rec, err)
+		return nil, nil, d.record(ctx, rec, err)
 	}
 	how := ""
 	switch res.Typed {
@@ -241,7 +261,8 @@ func (d Deps) input(ctx context.Context, tool, name, detail string, req worker.R
 	}
 	r, err := d.screen(ctx, vm, true)
 	if err != nil {
-		// Without this the agent might repeat an input that already took effect.
+		// Not an error for the caller: the agent might repeat an input that already took effect.
+		_ = d.record(ctx, rec, fmt.Errorf("the input was sent, but the screen could not be read: %w", err))
 		return &mcp.CallToolResult{Content: []mcp.Content{
 			&mcp.TextContent{Text: "The input was sent, but the screen could not be read: " + err.Error() + how},
 		}}, nil, nil
@@ -264,11 +285,14 @@ func (d Deps) admit(ctx context.Context, need policy.Permission, rec *audit.Reco
 		vm, err = d.resolve(ctx, rec.VM)
 	}
 	rec.VMID = vm.ID
-	return vm, d.record(*rec, err)
+	return vm, d.record(ctx, *rec, err)
 }
 
 // record writes r and returns err, or the reason why the record could not be written.
-func (d Deps) record(r audit.Record, err error) error {
+func (d Deps) record(ctx context.Context, r audit.Record, err error) error {
+	if c := callOf(ctx); c != nil {
+		r.Call = c.id
+	}
 	if err != nil {
 		r.Error = err.Error()
 	}

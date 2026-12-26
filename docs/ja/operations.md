@@ -56,7 +56,7 @@ Table: 目的と許可
 | 試して元に戻させる | `--allow-checkpoint` と `--allow-power` | 適用すると、VM の現在の状態が失われる |
 | コマンドを実行させる | `--allow-exec` | 登録したアカウントの権限で、スクリプトを実行できる |
 
-- VM は、名前より ID で指定するほうが確実です。名前で許可すると、同じ名前を付けた別の VM も許可されます。ID は `Get-VM | Select-Object Name, Id` で確かめられます。
+- VM は、名前より ID で指定するほうが確実です。名前で許可すると、同じ名前を付けた別の VM も許可されます。ID で許可した場合は、その ID を名前に付けた別の VM は許可されません。ID は `Get-VM | Select-Object Name, Id` で確かめられます。
 - VM ごとに許可を変える場合は、`tweezers-lab`、`tweezers-build` のように別の名前で登録し、それぞれに異なるオプションを付けます。
 
 ## シェルから使う場合
@@ -107,7 +107,7 @@ Claude Code の設定例は [利用ガイド](user-guide.md#claude-code) を参�
 
 ```powershell
 Get-Content .\tweezers.jsonl -Encoding utf8 | ConvertFrom-Json |
-    Where-Object { $_.PSObject.Properties['error'] } | Select-Object time, tool, vm, error
+    Where-Object { $_.PSObject.Properties['error'] } | Select-Object time, call, tool, vm, error
 ```
 
 CodeBlock: 拒否または失敗した呼び出しの抽出
@@ -120,6 +120,8 @@ CodeBlock: 拒否または失敗した呼び出しの抽出
 4. `tweezers version` で版を確かめ、エージェントを起動し直します。
 
 登録したアカウントは、更新しても残ります。
+
+メモが `Created by tweezers` だけで、ID のないチェックポイントは、`vm_checkpoint_delete` では削除できません。要らなければ、Hyper-V マネージャーで削除します。
 
 ## 取り除く
 
@@ -144,7 +146,7 @@ Table: 検証済みの範囲
 | 対象 | 状態 | 方法と環境 |
 | --- | --- | --- |
 | 許可していない VM と操作の拒否、ほかの VM の名前を返さないこと | 検証済 | 自動テスト |
-| `tweezers` が作ったもの以外のチェックポイントを削除しないこと | 検証済 | 自動テスト |
+| `tweezers` が作ったもの以外のチェックポイントを削除しないこと | 検証済 | 自動テストと実機 ([ツール リファレンス](tools.md#検証済みの範囲) を参照) |
 | 文字列とスクリプトを操作ログに残さないこと、記録できない操作を行わないこと | 検証済 | 自動テスト |
 | アカウントの登録、読み出し、削除 | 検証済 | Windows の資格情報マネージャーを使う自動テスト |
 

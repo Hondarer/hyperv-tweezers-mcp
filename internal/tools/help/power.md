@@ -19,8 +19,8 @@
 
 A checkpoint holds the state of a VM to return to. Applying one loses everything in the VM since then, unless another checkpoint holds it.
 
-- `vm_checkpoint_list` returns the checkpoints, oldest first. `current` marks the one from which the VM runs on, and `own` those that tweezers created.
-- `vm_checkpoint_create` creates one. The settings of the VM in Hyper-V decide whether it is a standard checkpoint (with the memory) or a production checkpoint (disks only).
+- `vm_checkpoint_list` returns the checkpoints, oldest first. `current` marks the one from which the VM runs on, and `own` those that tweezers created. tweezers knows them by a line with the ID of the checkpoint in its notes.
+- `vm_checkpoint_create` creates one. The settings of the VM in Hyper-V decide whether it is a standard checkpoint (with the memory) or a production checkpoint (disks only). If the error says that the checkpoint was created, do not create it again: look at `vm_checkpoint_list`, and tell the user if one is left over.
 - `vm_checkpoint_apply` returns to one. The VM must be off or saved.
 - `vm_checkpoint_delete` deletes one that has `own` set. The current state of the VM is kept. Ask the user about others.
 

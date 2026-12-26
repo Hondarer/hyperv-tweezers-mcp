@@ -14,4 +14,4 @@ The settings above hold the numbers. This is what tweezers cannot do, and what t
 | Creating, configuring or deleting VMs | Ask the user. |
 | Deleting checkpoints that tweezers did not create | Ask the user. |
 
-Input operations and screenshots run one at a time. Power and checkpoint operations run one at a time too, but separately from them. `vm_exec` runs one call at a time for each VM.
+Input operations and screenshots run one at a time. An input to a VM also waits until the input before it has returned its screen. Power and checkpoint operations run one at a time too, but separately from them. `vm_exec` runs one call at a time for each VM.

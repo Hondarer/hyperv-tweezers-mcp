@@ -2,21 +2,39 @@
 package audit
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// Record is one tool call. It never holds typed text, which may be a password.
+// Record is one line about a tool call. It never holds typed text, which may be a password.
 type Record struct {
 	Time   string `json:"time"`
+	Call   string `json:"call"` // the same in all lines of a call
 	Tool   string `json:"tool"`
 	VM     string `json:"vm,omitempty"`
 	VMID   string `json:"vm_id,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	Error  string `json:"error,omitempty"`
 }
+
+var (
+	process = func() string {
+		b := make([]byte, 4)
+		rand.Read(b) // never fails
+		return hex.EncodeToString(b)
+	}()
+	calls atomic.Int64
+)
+
+// NewCall returns the value of Record.Call for the next call. Several processes may write to the same file, so a
+// counter alone would not do.
+func NewCall() string { return fmt.Sprintf("%s-%d", process, calls.Add(1)) }
 
 // Logger appends records to a file. A nil Logger discards them.
 type Logger struct {

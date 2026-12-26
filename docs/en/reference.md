@@ -72,7 +72,7 @@ Table: Startup options
 | `--audit-log FILE` | None | Append the tool calls to this file ([audit log](#audit-log)) |
 | `--worker PATH` | The folder of `tweezers.exe` | Path of `tweezers-worker.exe` |
 
-- The value of `--allow-vm` is not case-sensitive.
+- The value of `--allow-vm` is not case-sensitive. A value in the form of a GUID, 36 characters with hyphens, is compared only with the IDs of VMs, and any other value only with their names.
 - The permissions apply to all allowed VMs. To give VMs different ones, register several servers under different names.
 - The settings are fixed at startup. To change them, change the registration in the agent and start the server again.
 
@@ -176,6 +176,8 @@ Table: Operations of credential
 | `credential delete VM` | Delete an account. Works with the name or ID of the VM at the time of storing, even if the VM no longer exists |
 | `credential list` | Print the ID and name of each VM and the user name, without the password |
 
+`VM` is the name or ID of a VM. It is compared in the same way as [--allow-vm](#options).
+
 Table: Options of credential set
 
 | Option | Description |
@@ -221,6 +223,8 @@ Table: Processes that tweezers starts
 
 If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do power and checkpoint operations. `vm_exec` runs one call at a time for each VM.
 
+The time limit for an answer of `tweezers-worker.exe` starts when it is the turn of the call. When the limit is reached, `tweezers-worker.exe` is stopped and an error is returned.
+
 ## Audit log
 
 With `--audit-log FILE`, the tool calls are appended as JSON Lines (one JSON object per line). The file is created if it does not exist. The folder is not.
@@ -230,6 +234,7 @@ Table: Fields of the audit log
 | Field | Description |
 | --- | --- |
 | `time` | Date and time of the record (RFC 3339, in the time zone of the host) |
+| `call` | Number of the call, the same in all lines of a call: 8 hexadecimal digits for the `tweezers` process and a counter, joined by `-` |
 | `tool` | Tool name |
 | `vm` | The VM given as the argument |
 | `vm_id` | ID of the VM that was found |
@@ -249,18 +254,21 @@ Table: Content of detail
 | `vm_power` | Action |
 | `vm_checkpoint_apply`, `vm_checkpoint_delete` | ID of the checkpoint |
 | `vm_exec` | Size of the script in bytes |
+| Calls whose arguments do not fit the input schema (all tools) | `invalid arguments` |
 
 ```json
-{"time":"2026-12-23T09:15:02.1234567+09:00","tool":"vm_type","vm":"my-test-vm","vm_id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","detail":"12 characters"}
-{"time":"2026-12-23T09:15:09.7654321+09:00","tool":"vm_power","vm":"my-test-vm","detail":"turn_off","error":"this is disabled; the user can enable it by starting tweezers with --allow-power"}
+{"time":"2026-12-23T09:15:02.1234567+09:00","call":"7f3a91c2-12","tool":"vm_type","vm":"my-test-vm","vm_id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","detail":"12 characters"}
+{"time":"2026-12-23T09:15:09.7654321+09:00","call":"7f3a91c2-13","tool":"vm_power","vm":"my-test-vm","detail":"turn_off","error":"this is disabled; the user can enable it by starting tweezers with --allow-power"}
 ```
 
 CodeBlock: Example of the audit log
 
 - Operations that change a VM are recorded before they are done. If the record cannot be written, the operation is not done and an error is returned.
-- If an operation fails, another line with `error` is appended. One call can therefore leave several lines.
+- If an operation fails, another line with `error` is appended. One call can therefore leave several lines; `call` tells which ones belong together.
+- If the input was sent but the screen could not be read, a line with an `error` that starts with `the input was sent, but the screen could not be read` is appended too. The result for the caller is not an error.
 - Typed text and scripts are not recorded. Wrong arguments that may hold such text are replaced too, for example with `invalid key`.
-- Calls with unknown arguments or arguments of the wrong type are refused before they reach the tool and are not recorded. Reading a resource is not recorded either.
+- For calls whose arguments do not fit the input schema, only the reason is recorded, not the values that were passed and not the names of unknown arguments. `vm` is recorded only if it was passed as a string.
+- `tweezers call` refuses wrong arguments before it sends them to the session, so they leave no record. Reading a resource is not recorded either.
 
 ## Verified scope
 

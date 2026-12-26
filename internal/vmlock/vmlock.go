@@ -1,4 +1,5 @@
-package guest
+// Package vmlock lets the tweezers processes of a user take turns with a VM.
+package vmlock
 
 import (
 	"context"
@@ -10,10 +11,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// lock waits until no other call of this user runs in the VM, in this process or in another one, such as a
-// session that runs elevated. PowerShell Direct mixes up sessions that are opened at the same time: they fail
-// with errors about the credential, and so may the ones that follow.
-func lock(ctx context.Context, vmID string) (unlock func(), err error) {
+// Uses of a VM that do not wait for each other.
+const (
+	Exec  = "exec"
+	Input = "input"
+)
+
+// Lock waits until nobody else of this user holds the VM for the same use, in this process or in another one, such
+// as a session that runs elevated.
+func Lock(ctx context.Context, use, vmID string) (unlock func(), err error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
@@ -24,7 +30,7 @@ func lock(ctx context.Context, vmID string) (unlock func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := windows.UTF16PtrFromString(`Global\tweezers-exec-` + sid + "-" + strings.ToLower(vmID))
+	name, err := windows.UTF16PtrFromString(`Global\tweezers-` + use + "-" + sid + "-" + strings.ToLower(vmID))
 	if err != nil {
 		return nil, err
 	}

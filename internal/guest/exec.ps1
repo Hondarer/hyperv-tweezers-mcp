@@ -28,31 +28,35 @@ try {
             foreach ($i in $inserts | Sort-Object { $_.at } -Descending) { $script = $script.Insert($i.at, $i.text) }
         }
         $out = New-Object Text.StringBuilder
-        $errors = New-Object Collections.ArrayList
+        $errors = New-Object Text.StringBuilder
+        $addError = { param($s) if ($errors.Length) { $null = $errors.Append("`n") }; $null = $errors.Append($s) }
         $failed = $true
         $ended = $false
+        # The script runs to its end, but what is over the limit is not kept: it could fill the memory of the
+        # guest, and formatting an error takes several milliseconds.
         try {
             & ([scriptblock]::Create($script)) 2>&1 | ForEach-Object {
                 if ($_ -isnot [Management.Automation.ErrorRecord]) { $_ }
+                elseif ($errors.Length -gt $limit) { }
                 # Lines that a program wrote to standard error arrive as error records too.
-                elseif ($_.FullyQualifiedErrorId -like 'NativeCommandError*') { $null = $errors.Add($_.Exception.Message) }
-                else { $null = $errors.Add(($_ | Out-String).Trim()) }
-            } | Out-String -Stream -Width 500 | ForEach-Object { $null = $out.AppendLine($_) }
+                elseif ($_.FullyQualifiedErrorId -like 'NativeCommandError*') { & $addError $_.Exception.Message }
+                else { & $addError ($_ | Out-String).Trim() }
+            } | Out-String -Stream -Width 500 | ForEach-Object { if ($out.Length -le $limit) { $null = $out.AppendLine($_) } }
             $failed = $false
             $ended = $true
         } catch {
             $ended = $true
-            $null = $errors.Add(($_ | Out-String).Trim())
+            & $addError ($_ | Out-String).Trim()
         } finally {
             $code = $global:LASTEXITCODE
             if (-not $ended) {
                 if ($null -ne $global:tweezersExit) {
                     $failed = $false
                     $code = [int]($global:tweezersExit -as [int])
-                } else { $code = $null; $null = $errors.Add('The script ended early, for example with exit in Invoke-Expression. Its exit code is not known.') }
+                } else { $code = $null; & $addError 'The script ended early, for example with exit in Invoke-Expression. Its exit code is not known.' }
             }
             $cut = { param($s) if ($s.Length -gt $limit) { $s.Substring(0, $limit) } else { $s } }
-            $out = "$out"; $err = $errors -join "`n"
+            $out = "$out"; $err = "$errors"
             @{ stdout = (& $cut $out); stderr = (& $cut $err); failed = $failed; exitCode = $code
                truncated = ($out.Length -gt $limit -or $err.Length -gt $limit) }
         }

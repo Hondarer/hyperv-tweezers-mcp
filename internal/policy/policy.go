@@ -4,6 +4,7 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
@@ -11,7 +12,7 @@ import (
 
 // Policy is fixed when the server starts. The zero value allows nothing.
 type Policy struct {
-	// AllowVMs holds VM names and IDs, compared without case.
+	// AllowVMs holds VM names and IDs, compared without case. A value that has the form of an ID is never a name.
 	AllowVMs []string
 	// AllowInput permits keyboard and mouse input.
 	AllowInput bool
@@ -26,11 +27,22 @@ type Policy struct {
 // Allowed reports whether vm is on the allowlist.
 func (p Policy) Allowed(vm worker.VM) bool {
 	for _, a := range p.AllowVMs {
-		if strings.EqualFold(a, vm.ID) || strings.EqualFold(a, vm.Name) {
+		if Means(a, vm) {
 			return true
 		}
 	}
 	return false
+}
+
+var idForm = regexp.MustCompile(`^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
+
+// Means reports whether nameOrID means vm. A value that has the form of an ID is compared only with IDs: a VM can
+// have the ID of another one as its name, and allowing that ID must not allow both.
+func Means(nameOrID string, vm worker.VM) bool {
+	if idForm.MatchString(nameOrID) {
+		return strings.EqualFold(nameOrID, vm.ID)
+	}
+	return strings.EqualFold(nameOrID, vm.Name)
 }
 
 // Permission is something that the user permits for all allowed VMs with an option of the same name.
@@ -79,13 +91,7 @@ func ResolveCheckpoint(list []worker.Checkpoint, nameOrID string) (worker.Checkp
 func (p Policy) Resolve(vms []worker.VM, nameOrID string) (worker.VM, error) {
 	var found []worker.VM
 	for _, vm := range vms {
-		if !p.Allowed(vm) {
-			continue
-		}
-		if strings.EqualFold(vm.ID, nameOrID) {
-			return vm, nil
-		}
-		if strings.EqualFold(vm.Name, nameOrID) {
+		if p.Allowed(vm) && Means(nameOrID, vm) {
 			found = append(found, vm)
 		}
 	}

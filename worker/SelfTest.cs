@@ -45,6 +45,28 @@ internal static class SelfTest
             HyperV.CheckpointId("Microsoft:0CF90289-2A83-40CF-A4FF-A6897207CF17") == "0cf90289-2a83-40cf-a4ff-a6897207cf17"
             && HyperV.CheckpointId("\\\\HOST\\root\\virtualization\\v2:Msvm_VirtualSystemSettingData.InstanceID=\"Microsoft:0CF90289-2A83-40CF-A4FF-A6897207CF17\"") == "0cf90289-2a83-40cf-a4ff-a6897207cf17"
             && HyperV.CheckpointId(null) is null);
+        ok &= Check("created checkpoint", () =>
+        {
+            // The one that Hyper-V reports counts, else the only new one. Two new ones without a report are uncertain.
+            HashSet<string> before = ["a"];
+            return HyperV.Created(before, ["c"], ["a", "b", "c"]) == "c" && HyperV.Created(before, [], ["a", "b"]) == "b"
+                && HyperV.Created(before, [null], ["a", "b"]) == "b" && HyperV.Created(before, ["a"], ["a", "b"]) == "b"
+                && HyperV.Created(before, [], ["a", "b", "c"]) is null && HyperV.Created(before, ["b", "c"], ["a", "b", "c"]) is null
+                && HyperV.Created(before, ["a"], ["a"]) is null;
+        });
+        ok &= Check("WMI association", () =>
+        {
+            // The job that creates a checkpoint is asked in this way what it affected.
+            using var searcher = new ManagementObjectSearcher(@"root\cimv2", "SELECT * FROM Win32_ComputerSystem");
+            using var results = searcher.Get();
+            foreach (ManagementObject computer in results)
+            {
+                using (computer)
+                using (var related = computer.GetRelated("Win32_OperatingSystem", "Win32_SystemOperatingSystem", null, null, null, null, false, null))
+                    return related.Count == 1;
+            }
+            return false;
+        });
         ok &= Check("key presses", () =>
         {
             var ascii = string.Concat(Enumerable.Range(0x20, 0x5F).Select(i => (char)i));

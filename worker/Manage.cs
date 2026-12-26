@@ -1,13 +1,17 @@
 using System.Diagnostics;
 using System.Management;
+using System.Runtime.InteropServices;
 
 namespace Tweezers.Worker;
 
 /// <summary>Power and checkpoint operations. They can take minutes.</summary>
 internal sealed partial class HyperV
 {
-    /// <summary>Written to the notes of a checkpoint, so that tweezers can tell its own ones from others.</summary>
-    private const string CheckpointMark = "Created by tweezers";
+    /// <summary>
+    /// The line in the notes of a checkpoint that tells the ones of tweezers from others. It holds the ID of the
+    /// checkpoint, so that notes which someone copied to another checkpoint do not make that one deletable.
+    /// </summary>
+    private static string CheckpointMark(string id) => $"Created by tweezers {id}";
 
     public void Power(string vm, string action, int timeoutMs)
     {
@@ -90,7 +94,7 @@ internal sealed partial class HyperV
                     Parent = CheckpointId(o["Parent"] as string),
                     Created = ManagementDateTimeConverter.ToDateTime((string)o["CreationTime"]).ToString("yyyy-MM-ddTHH:mm:ssK"),
                     Current = id == current,
-                    Own = o["Notes"] is string[] notes && notes.Contains(CheckpointMark),
+                    Own = Notes(o).SelectMany(n => n.Split('\n')).Any(line => line.Trim() == CheckpointMark(id)),
                 });
             }
         }
@@ -98,26 +102,68 @@ internal sealed partial class HyperV
         return list;
     }
 
+    private static string[] Notes(ManagementBaseObject settings) => settings["Notes"] as string[] ?? [];
+
     public CheckpointInfo CreateCheckpoint(string vm, string name, int timeoutMs)
     {
         var clock = Stopwatch.StartNew();
+        var before = Checkpoints(vm).Select(c => c.Id).ToHashSet();
+        var reported = new HashSet<string?>();
         using (var system = System(vm))
         using (var snapshots = Service("Msvm_VirtualSystemSnapshotService"))
         {
-            CallJob(snapshots, "CreateSnapshot", clock, timeoutMs,
+            CallJob(snapshots, "CreateSnapshot", clock, timeoutMs, (result, job) => reported = Reported(result, job),
                 ("AffectedSystem", system.Path.Path), ("SnapshotSettings", ""), ("SnapshotType", (ushort)2));
         }
-        // A new checkpoint becomes the parent of the active settings.
-        var created = Checkpoints(vm).Find(c => c.Current) ?? throw new OperationException("the new checkpoint was not found");
-        // Hyper-V names a checkpoint itself; the name and the mark are set afterwards.
-        using (var checkpoint = Checkpoint(vm, created.Id))
-        using (var service = Service("Msvm_VirtualSystemManagementService"))
+        string? id = null;
+        try
         {
-            checkpoint["ElementName"] = name;
-            checkpoint["Notes"] = new[] { CheckpointMark };
-            CallJob(service, "ModifySystemSettings", clock, timeoutMs, ("SystemSettings", checkpoint.GetText(TextFormat.WmiDtd20)));
+            id = Created(before, reported, Checkpoints(vm).Select(c => c.Id));
+            if (id is null)
+                throw new OperationException("it could not be told from others that were created at the same time");
+            // Hyper-V names a checkpoint itself; the name and the mark are set afterwards.
+            using (var checkpoint = Checkpoint(vm, id))
+            using (var service = Service("Msvm_VirtualSystemManagementService"))
+            {
+                checkpoint["ElementName"] = name;
+                checkpoint["Notes"] = new[] { string.Join('\n', Notes(checkpoint).Append(CheckpointMark(id)).Where(n => n != "")) };
+                CallJob(service, "ModifySystemSettings", clock, timeoutMs, ("SystemSettings", checkpoint.GetText(TextFormat.WmiDtd20)));
+            }
+            return Checkpoints(vm).Find(c => c.Id == id) ?? throw new OperationException("it was not found afterwards");
         }
-        return Checkpoints(vm).Find(c => c.Id == created.Id) ?? throw new OperationException("the new checkpoint was not found");
+        catch (Exception e) when (e is OperationException or ManagementException or COMException)
+        {
+            // Without this the agent might create another one.
+            throw new OperationException($"the checkpoint was created{(id is null ? "" : $" (ID {id})")}, but it may lack its name and the mark of tweezers: "
+                + $"{e.Message.Trim()}; do not create it again. If it is not needed, the user can delete it in Hyper-V Manager");
+        }
+    }
+
+    /// <summary>
+    /// Returns the ID of the created checkpoint, or null if that is uncertain. The parent of the active settings would
+    /// be a wrong answer when another program created a checkpoint right afterwards.
+    /// </summary>
+    internal static string? Created(HashSet<string> before, HashSet<string?> reported, IEnumerable<string> after)
+    {
+        var added = after.Where(id => !before.Contains(id)).ToList();
+        var known = added.Where(reported.Contains).ToList();
+        return known.Count == 1 ? known[0] : known.Count == 0 && added.Count == 1 ? added[0] : null;
+    }
+
+    /// <summary>Returns the IDs that Hyper-V reports for a new checkpoint.</summary>
+    private static HashSet<string?> Reported(ManagementBaseObject result, ManagementObject? job)
+    {
+        if (job is null)
+            return [CheckpointId(result["ResultingSnapshot"] as string)];
+        // ResultingSnapshot stays empty when a job creates the checkpoint. The job knows what it affected.
+        var ids = new HashSet<string?>();
+        using var affected = job.GetRelated("Msvm_VirtualSystemSettingData", "Msvm_AffectedJobElement", null, null, null, null, false, null);
+        foreach (ManagementBaseObject o in affected)
+        {
+            using (o)
+                ids.Add(CheckpointId((string)o["InstanceID"]));
+        }
+        return ids;
     }
 
     public void ApplyCheckpoint(string vm, string id, int timeoutMs)
@@ -162,11 +208,19 @@ internal sealed partial class HyperV
     }
 
     /// <summary>Calls a method and waits for the job that it may start.</summary>
-    private void CallJob(ManagementObject target, string method, Stopwatch clock, int timeoutMs, params (string Name, object Value)[] args)
+    private void CallJob(ManagementObject target, string method, Stopwatch clock, int timeoutMs, params (string Name, object Value)[] args) =>
+        CallJob(target, method, clock, timeoutMs, null, args);
+
+    /// <summary>Does the same and passes the result, and the job if there was one, to <paramref name="done"/>.</summary>
+    private void CallJob(ManagementObject target, string method, Stopwatch clock, int timeoutMs,
+        Action<ManagementBaseObject, ManagementObject?>? done, params (string Name, object Value)[] args)
     {
         using var result = Call(target, method, args);
         if (Convert.ToUInt32(result["ReturnValue"]) != JobStarted)
+        {
+            done?.Invoke(result, null);
             return;
+        }
         using var job = new ManagementObject(Scope, new ManagementPath((string)result["Job"]), null);
         while (true)
         {
@@ -174,6 +228,7 @@ internal sealed partial class HyperV
             switch ((ushort)job["JobState"])
             {
                 case 7 or 32768: // completed, completed with warnings
+                    done?.Invoke(result, job);
                     return;
                 case 8 or 9 or 10: // terminated, killed, exception
                     throw new OperationException($"{method} failed: {((string?)job["ErrorDescription"])?.Trim()}");

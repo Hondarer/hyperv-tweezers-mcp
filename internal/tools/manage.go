@@ -23,44 +23,46 @@ const (
 	maxName            = 100    // characters of a checkpoint name
 )
 
+var powerActions = []string{"start", "shutdown", "restart", "turn_off"}
+
 // ExecFunc runs a script in the guest with the stored credential of the VM.
 type ExecFunc func(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error)
 
-func (d Deps) addManage(s *mcp.Server) {
+func (d Deps) addManage(s *server) {
 	destructive := &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)}
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name: "vm_power",
 		Description: "Start or stop a VM and wait for it. shutdown and restart ask the guest, which may refuse; " +
 			"turn_off cuts the power and loses unsaved data. After start, use vm_screenshot to see when the guest is ready.",
 		Annotations: destructive,
-	}, d.power)
-	mcp.AddTool(s, &mcp.Tool{
+	}, d.power, oneOf("action", powerActions))
+	addTool(s, &mcp.Tool{
 		Name:        "vm_checkpoint_list",
 		Description: "List the checkpoints of a VM, oldest first.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, d.checkpointList)
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name:        "vm_checkpoint_create",
 		Description: "Create a checkpoint of a VM, to return to later.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
-	}, d.checkpointCreate)
-	mcp.AddTool(s, &mcp.Tool{
+	}, d.checkpointCreate, length("name", 1, maxName))
+	addTool(s, &mcp.Tool{
 		Name: "vm_checkpoint_apply",
 		Description: "Return a VM to a checkpoint. Everything since then is lost unless another checkpoint holds it. " +
 			"The VM must be off or saved, and is so afterwards, so start it with vm_power.",
 		Annotations: destructive,
 	}, d.checkpointApply)
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name:        "vm_checkpoint_delete",
 		Description: "Delete a checkpoint that tweezers created. The current state of the VM is kept.",
 		Annotations: destructive,
 	}, d.checkpointDelete)
-	mcp.AddTool(s, &mcp.Tool{
+	addTool(s, &mcp.Tool{
 		Name: "vm_exec",
 		Description: "Run a PowerShell script in a running Windows VM and return its output. It needs no network and shows nothing on the screen. " +
 			"It runs with the account that the user stored, elevated if that is an administrator, in a new session per call.",
 		Annotations: destructive,
-	}, d.exec)
+	}, d.exec, between("timeout_seconds", 1, maxExecSeconds))
 }
 
 type powerIn struct {
@@ -148,18 +150,18 @@ func (d Deps) checkpoint(ctx context.Context, tool, op string, in checkpointIn, 
 	}
 	res, err := d.Manage.Call(ctx, worker.Request{Op: "checkpoints", VM: vm.ID})
 	if err != nil {
-		return d.record(rec, err)
+		return d.record(ctx, rec, err)
 	}
 	c, err := policy.ResolveCheckpoint(res.Checkpoints, in.Checkpoint)
 	if err == nil && ownOnly && !c.Own {
-		err = errors.New("tweezers did not create this checkpoint and does not delete it; ask the user")
+		err = errors.New("this checkpoint does not have the mark of tweezers with its own ID, so tweezers does not delete it; the user can delete it in Hyper-V Manager, also one that an older version of tweezers created")
 	}
 	rec.Detail = c.ID
-	if err := d.record(rec, err); err != nil {
+	if err := d.record(ctx, rec, err); err != nil {
 		return err
 	}
 	if _, err := d.Manage.Call(ctx, worker.Request{Op: op, VM: vm.ID, Checkpoint: c.ID, TimeoutMs: manageTimeoutMs}); err != nil {
-		return d.record(rec, err)
+		return d.record(ctx, rec, err)
 	}
 	return nil
 }
@@ -172,7 +174,7 @@ func (d Deps) manage(ctx context.Context, need policy.Permission, rec *audit.Rec
 	req.VM, req.TimeoutMs = vm.ID, manageTimeoutMs
 	res, err := d.Manage.Call(ctx, req)
 	if err != nil {
-		return nil, d.record(*rec, err)
+		return nil, d.record(ctx, *rec, err)
 	}
 	return res, nil
 }
@@ -201,14 +203,14 @@ func (d Deps) exec(ctx context.Context, _ *mcp.CallToolRequest, in execIn) (*mcp
 		return nil, nil, err
 	}
 	if vm.State != "running" {
-		return nil, nil, d.record(rec, fmt.Errorf("the VM is not running (state: %s)", vm.State))
+		return nil, nil, d.record(ctx, rec, fmt.Errorf("the VM is not running (state: %s)", vm.State))
 	}
 	res, err := d.Exec(ctx, vm, in.Script, time.Duration(in.Timeout)*time.Second)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("the script did not end in %d seconds; the session was closed, but programs it started may still run", in.Timeout)
 		}
-		return nil, nil, d.record(rec, err)
+		return nil, nil, d.record(ctx, rec, err)
 	}
 	return nil, res, nil
 }

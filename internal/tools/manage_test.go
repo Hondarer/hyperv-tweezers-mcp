@@ -82,7 +82,7 @@ func TestManage(t *testing.T) {
 				}
 				return
 			}
-			if res.IsError || len(got) != 1 || got[0].Op+" "+got[0].Checkpoint != c.want || got[0].VM != "id-1" || got[0].TimeoutMs == 0 {
+			if res.IsError || len(got) != 1 || got[0].Op+" "+got[0].Checkpoint != c.want || got[0].VM != labID || got[0].TimeoutMs == 0 {
 				t.Errorf("%s; sent %+v, want %s", text, got, c.want)
 			}
 		})
@@ -99,7 +99,7 @@ func TestExec(t *testing.T) {
 	d := manageDeps(&manager{}, policy.Policy{AllowExec: true})
 	d.Audit = l
 	d.Exec = func(ctx context.Context, vm worker.VM, script string, timeout time.Duration) (*guest.Result, error) {
-		if vm.ID != "id-1" {
+		if vm.ID != labID {
 			t.Errorf("VM = %+v", vm)
 		}
 		if script == "slow" {

@@ -106,7 +106,7 @@ func TestHelpIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	if log := string(b); strings.Count(log, "\n") != 2 || !strings.Contains(log, `"detail":"limits"`) ||
-		!strings.Contains(log, `"detail":"invalid topic"`) || strings.Contains(log+text, "Pa55word") {
+		!strings.Contains(log, `"detail":"invalid arguments"`) || strings.Contains(log+text, "Pa55word") {
 		t.Errorf("audit log: %s", log)
 	}
 }

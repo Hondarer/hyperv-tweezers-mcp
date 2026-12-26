@@ -136,10 +136,7 @@ func credentialDelete(nameOrID string) error {
 	}
 	var found []cred.Credential
 	for _, c := range list {
-		if strings.EqualFold(c.VMID, nameOrID) {
-			return cred.Delete(c.VMID)
-		}
-		if strings.EqualFold(c.VMName, nameOrID) {
+		if policy.Means(nameOrID, worker.VM{ID: c.VMID, Name: c.VMName}) {
 			found = append(found, c)
 		}
 	}

@@ -17,13 +17,15 @@ import (
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
+const labID, prodID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "11111111-2222-3333-4444-555555555555"
+
 type fake struct{ calls []worker.Request }
 
 func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
 	f.calls = append(f.calls, req)
 	switch req.Op {
 	case "list":
-		return &worker.Response{VMs: []worker.VM{{ID: "id-1", Name: "lab", State: "running"}, {ID: "id-2", Name: "prod", State: "running"}}}, nil
+		return &worker.Response{VMs: []worker.VM{{ID: labID, Name: "lab", State: "running"}, {ID: prodID, Name: "prod", State: "running"}}}, nil
 	case "screen":
 		return &worker.Response{Screen: &worker.Screen{Width: 1, Height: 1, RGB565: []byte{0, 0}, Settled: true}}, nil
 	}
@@ -52,7 +54,7 @@ func connect(t *testing.T, d Deps) *mcp.ClientSession {
 	return cs
 }
 
-func call(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) (*mcp.CallToolResult, string) {
+func call(t *testing.T, cs *mcp.ClientSession, tool string, args any) (*mcp.CallToolResult, string) {
 	t.Helper()
 	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
@@ -84,7 +86,7 @@ func TestInput(t *testing.T) {
 	}{
 		{"vm_type", map[string]any{"vm": "lab", "text": "a~ "}},
 		{"vm_key", map[string]any{"vm": "lab", "key": "win+r"}},
-		{"vm_key", map[string]any{"vm": "ID-1", "key": "ctrl+alt+delete"}},
+		{"vm_key", map[string]any{"vm": strings.ToUpper(labID), "key": "ctrl+alt+delete"}},
 		{"vm_mouse", map[string]any{"vm": "lab", "x": 3, "y": 4, "action": "scroll", "scroll": -2}},
 	} {
 		res, text := call(t, cs, c.tool, c.args)
@@ -98,7 +100,7 @@ func TestInput(t *testing.T) {
 		t.Fatalf("operations: %+v", got)
 	}
 	for i, r := range got {
-		if r.Op != want[i] || r.VM != "id-1" {
+		if r.Op != want[i] || r.VM != labID {
 			t.Errorf("operation %d: %+v", i, r)
 		}
 	}
@@ -116,7 +118,7 @@ func TestRefused(t *testing.T) {
 		"key while input is disabled":   {viewOnly, "vm_key", map[string]any{"vm": "lab", "key": "enter"}},
 		"mouse while input is disabled": {viewOnly, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "click"}},
 		"type to another VM":            {allowed, "vm_type", map[string]any{"vm": "prod", "text": "a"}},
-		"screenshot of another VM":      {allowed, "vm_screenshot", map[string]any{"vm": "id-2"}},
+		"screenshot of another VM":      {allowed, "vm_screenshot", map[string]any{"vm": prodID}},
 		"new line":                      {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\n"}},
 		"tab":                           {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\t"}},
 		"delete character":              {allowed, "vm_type", map[string]any{"vm": "lab", "text": "a\u007f"}},
@@ -167,7 +169,7 @@ func TestKeyLayout(t *testing.T) {
 		if res.IsError || text != "lab: 1x1 pixels" {
 			t.Errorf("%v: %s", c.args, text)
 		}
-		c.want.Op, c.want.VM = "keys", "id-1"
+		c.want.Op, c.want.VM = "keys", labID
 		if got := f.inputs(); len(got) != 1 || !reflect.DeepEqual(got[0], c.want) {
 			t.Errorf("%v: sent %+v", c.args, got)
 		}
@@ -192,7 +194,7 @@ func TestType(t *testing.T) {
 		if res.IsError || text != c.text {
 			t.Errorf("%v: %s", c.args, text)
 		}
-		c.want.Op, c.want.VM = "type", "id-1"
+		c.want.Op, c.want.VM = "type", labID
 		if got := f.inputs(); len(got) != 1 || !reflect.DeepEqual(got[0], c.want) {
 			t.Errorf("%v: sent %+v", c.args, got)
 		}

@@ -65,6 +65,7 @@ internal/session/      セッションの待ち受けとファイル
 internal/tools/        MCP のツールと help
 internal/tools/help/   help の本文 (英語。1 話題 1 ファイル)
 internal/version/      版
+internal/vmlock/       VM ごとの順番待ち (同じユーザーのプロセスで共有する)
 internal/worker/       tweezers-worker との通信
 worker/                tweezers-worker (C#)
 scripts/release.ps1    リリース用の zip の作成
@@ -81,6 +82,7 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 - **許可は Go の側で確かめる**: `internal/policy` の判定を済ませてから、`tweezers-worker` に要求を送ります。`tweezers-worker` は許可を確かめません。
 - **記録してから操作する**: 操作ログに書けない場合は、操作を行いません。
 - **秘密を外に出さない**: 入力した文字列、スクリプト、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。パスワードを含む場合がある引数は `internal/tools/secret.go` に定め、`call` はコマンド ラインから受け取りません。
+- **引数は SDK より先に確かめる**: Go SDK のエラーは、渡された値や知らない引数の名前を引用します。`internal/tools/args.go` が、ツールの処理の前に入力の定義と照合し、値を含まないエラーを返して記録します。`call` も同じ処理を使います。
 - **昇格したセッションにファイルを書かせない**: セッションのフォルダーは、昇格していないプログラムも書き換えられます。画像は `call` の側が書き、セッションは、リンクをたどらない `os.Root` で画像だけを削除します。
 - **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。
 - **既存のものを消さない**: 削除できるチェックポイントは、`tweezers` が作った印のあるものだけです。
@@ -89,7 +91,7 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 ## ツールの追加
 
 1. 必要なら、`worker/` に操作を加え、`internal/worker/protocol.go` と `worker/Protocol.cs` を直します。
-2. `internal/tools/` で、入力の型、説明、注釈を書いて登録します。引数の説明は `jsonschema` のタグに書きます。
+2. `internal/tools/` で、入力の型、説明、注釈を書き、`addTool` で登録します。引数の説明は `jsonschema` のタグに、選択肢と範囲は `addTool` の引数 (`oneOf`、`between` など) に、コードの定数を使って書きます。秘密を含む場合がある引数には、選択肢や範囲を書きません。接続する側のプログラムが、値を引用したエラーを表示する場合があるためです。
 3. `admit` で許可の確認と記録を行います。新しい許可が要る場合は、`internal/policy` と `cmd/tweezers/main.go` にオプションを加えます。
 4. 許可されていない場合、引数が誤っている場合、記録できない場合のテストを加えます。
 5. `internal/tools/help/overview.md` の表と、関係する話題に書き加えます。
@@ -121,14 +123,16 @@ Table: テストの内容
 | 対象 | 内容 |
 | --- | --- |
 | `cmd/tweezers` | コマンド ラインの出力先と終了コード、`register` の出力、文書のツール名とオプション名 |
-| `internal/tools` | ツールの許可、記録、引数の確認、help |
+| `internal/tools` | ツールの許可、記録、引数の確認、入力の定義、並行した入力の順番、help |
 | `internal/session` | セッションの開始と終了、フォルダーのアクセス権、画像の削除 |
 | `internal/cli` | セッションを通した許可、操作ログ、引数の変換、画像の保存、終了コード、秘密がエラーに出ないこと |
 | `internal/doclinks` | 文書のリンク |
 | `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
-| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、同時の呼び出しの順番待ち。ゲストの代わりに、ホストの別のプロセスで実行する |
-| `internal/worker` | `tweezers-worker` との通信、時間切れ、画面の変換 |
-| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し |
+| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、出力の上限。ゲストの代わりに、ホストの別のプロセスで実行する |
+| `internal/policy` | VM の名前と ID の照合 |
+| `internal/vmlock` | 同じプロセスと別のプロセスとの順番待ち |
+| `internal/worker` | `tweezers-worker` との通信、要求の順番、時間切れ、取り消し、画面の変換 |
+| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出しと、作成したチェックポイントを特定する処理 |
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。
 
@@ -184,7 +188,7 @@ Table: 直接の依存
 | 依存 | 用途 |
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | MCP の公式 Go SDK |
-| `github.com/google/jsonschema-go` | `call` の引数の検査。Go SDK も使っている |
+| `github.com/google/jsonschema-go` | 入力の定義と、引数の検査。Go SDK も使っている |
 | `golang.org/x/sys` | Windows API の呼び出し |
 | `golang.org/x/term` | パスワードの入力、端末かどうかの判定 |
 | `System.Management` (NuGet) | WMI の呼び出し |

@@ -65,6 +65,7 @@ internal/session/      socket and files of the sessions
 internal/tools/        MCP tools and help
 internal/tools/help/   text of the help (English, one file per topic)
 internal/version/      version
+internal/vmlock/       taking turns with a VM (shared by the processes of a user)
 internal/worker/       communication with tweezers-worker
 worker/                tweezers-worker (C#)
 scripts/release.ps1    creates the zip for a release
@@ -81,6 +82,7 @@ The two executables send each other one JSON object per line over standard input
 - **Check permissions in Go**: a request goes to `tweezers-worker` only after the check in `internal/policy`. `tweezers-worker` checks no permissions.
 - **Record first, then operate**: what cannot be written to the audit log is not done.
 - **Keep secrets inside**: never write typed text, scripts or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either. `internal/tools/secret.go` lists the arguments that may hold a password, and `call` does not take them from the command line.
+- **Check the arguments before the SDK**: errors of the Go SDK quote the values that were passed and the names of unknown arguments. `internal/tools/args.go` compares the arguments with the input schema before the tool runs, returns an error without values and records it. `call` uses the same code.
 - **An elevated session writes no files**: programs that are not elevated can change the folder of the sessions. `call` writes the images, and the session deletes only images, with `os.Root`, which follows no links.
 - **List tools that are not permitted too**: the error of a call tells which option is needed.
 - **Do not delete what was there before**: only checkpoints with the mark of `tweezers` can be deleted.
@@ -89,7 +91,7 @@ The two executables send each other one JSON object per line over standard input
 ## Adding a tool
 
 1. If needed, add an operation to `worker/`, and change `internal/worker/protocol.go` and `worker/Protocol.cs`.
-2. Register the tool in `internal/tools/` with its input type, description and annotations. Describe the arguments in the `jsonschema` tags.
+2. Register the tool in `internal/tools/` with `addTool`, with its input type, description and annotations. Describe the arguments in the `jsonschema` tags, and pass choices and ranges to `addTool` (`oneOf`, `between` and others), using the constants of the code. Give no choices or ranges for arguments that may hold a secret: the connecting program might show an error that quotes the value.
 3. Check the permission and record the call with `admit`. If a new permission is needed, add an option to `internal/policy` and `cmd/tweezers/main.go`.
 4. Add tests for a call that is not permitted, for wrong arguments and for a record that cannot be written.
 5. Add it to the table in `internal/tools/help/overview.md` and to the topics it belongs to.
@@ -121,14 +123,16 @@ Table: What the tests cover
 | Target | Content |
 | --- | --- |
 | `cmd/tweezers` | Output and exit codes of the command line; output of `register`; tool and option names in the documents |
-| `internal/tools` | Permissions, records and argument checks of the tools; the help |
+| `internal/tools` | Permissions, records and argument checks of the tools; the input schemas; the order of concurrent inputs; the help |
 | `internal/session` | Starting and ending sessions, permissions of the folder, deleting images |
 | `internal/cli` | Permissions and audit log through a session, conversion of arguments, saving images, exit codes, no secrets in errors |
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
-| `internal/guest` | Output, errors and exit codes of scripts, and calls that wait for each other. Scripts run in another process on the host instead of a guest |
-| `internal/worker` | Communication with `tweezers-worker`, time limits, conversion of the screen |
-| `make worker-test` | WMI calls of the published `tweezers-worker.exe` |
+| `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. Scripts run in another process on the host instead of a guest |
+| `internal/policy` | Comparing the names and IDs of VMs |
+| `internal/vmlock` | Waiting for calls of the same process and of another one |
+| `internal/worker` | Communication with `tweezers-worker`, order of the requests, time limits, canceled calls, conversion of the screen |
+| `make worker-test` | WMI calls of the published `tweezers-worker.exe`, and finding the checkpoint that was created |
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.
 
@@ -184,7 +188,7 @@ Table: Direct dependencies
 | Dependency | Purpose |
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | Official Go SDK for MCP |
-| `github.com/google/jsonschema-go` | Checking the arguments of `call`. The Go SDK uses it too |
+| `github.com/google/jsonschema-go` | Input schemas and checking the arguments. The Go SDK uses it too |
 | `golang.org/x/sys` | Calls of the Windows API |
 | `golang.org/x/term` | Entering passwords, telling whether there is a terminal |
 | `System.Management` (NuGet) | WMI calls |

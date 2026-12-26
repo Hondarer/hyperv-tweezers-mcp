@@ -72,7 +72,7 @@ Table: 起動オプション
 | `--audit-log FILE` | なし | ツールの呼び出しをこのファイルに追記する ([操作ログ](#操作ログ)) |
 | `--worker PATH` | `tweezers.exe` と同じフォルダー | `tweezers-worker.exe` のパス |
 
-- `--allow-vm` の値は、大文字と小文字を区別しません。
+- `--allow-vm` の値は、大文字と小文字を区別しません。ハイフンで区切った 36 文字の GUID の形の値は VM の ID とだけ、それ以外の値は VM の名前とだけ照合します。
 - 許可は、許可したすべての VM に共通です。VM ごとに変える場合は、別の名前で複数のサーバーを登録します。
 - 設定は起動時に決まります。変えるには、エージェントの登録を直してサーバーを起動し直します。
 
@@ -176,6 +176,8 @@ Table: credential の操作
 | `credential delete VM` | アカウントを削除する。VM がすでになくても、登録した VM の名前か ID で削除できる |
 | `credential list` | 登録した VM の ID、名前、ユーザー名を表示する。パスワードは表示しない |
 
+`VM` には、VM の名前か ID を指定します。照合の規則は [--allow-vm](#オプション) と同じです。
+
 Table: credential set のオプション
 
 | オプション | 説明 |
@@ -221,6 +223,8 @@ Table: tweezers が起動するプロセス
 
 `tweezers-worker.exe` が途中で終了した場合は、次の呼び出しで起動し直します。画面と入力の操作は 1 つずつ、電源とチェックポイントの操作も 1 つずつ行います。`vm_exec` は、VM ごとに 1 つずつ実行します。
 
+`tweezers-worker.exe` の応答を待つ時間の上限は、順番が来てから計ります。上限に達すると、`tweezers-worker.exe` を止めてエラーを返します。
+
 ## 操作ログ
 
 `--audit-log FILE` を指定すると、ツールの呼び出しを JSON Lines 形式 (1 行に 1 つの JSON) で追記します。ファイルがなければ作ります。フォルダーは作りません。
@@ -230,6 +234,7 @@ Table: 操作ログのフィールド
 | フィールド | 説明 |
 | --- | --- |
 | `time` | 記録した日時 (RFC 3339。ホストのタイム ゾーン) |
+| `call` | 呼び出しの番号。同じ呼び出しの行は、同じ値になる。`tweezers` のプロセスごとに決まる 16 進数 8 桁と、連番を `-` でつないだもの |
 | `tool` | ツール名 |
 | `vm` | 引数に指定された VM |
 | `vm_id` | 該当した VM の ID |
@@ -249,18 +254,21 @@ Table: detail の内容
 | `vm_power` | 操作 |
 | `vm_checkpoint_apply`、`vm_checkpoint_delete` | チェックポイントの ID |
 | `vm_exec` | スクリプトのバイト数 |
+| 引数が入力の定義に合わない呼び出し (すべてのツール) | `invalid arguments` |
 
 ```json
-{"time":"2026-12-23T09:15:02.1234567+09:00","tool":"vm_type","vm":"my-test-vm","vm_id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","detail":"12 characters"}
-{"time":"2026-12-23T09:15:09.7654321+09:00","tool":"vm_power","vm":"my-test-vm","detail":"turn_off","error":"this is disabled; the user can enable it by starting tweezers with --allow-power"}
+{"time":"2026-12-23T09:15:02.1234567+09:00","call":"7f3a91c2-12","tool":"vm_type","vm":"my-test-vm","vm_id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","detail":"12 characters"}
+{"time":"2026-12-23T09:15:09.7654321+09:00","call":"7f3a91c2-13","tool":"vm_power","vm":"my-test-vm","detail":"turn_off","error":"this is disabled; the user can enable it by starting tweezers with --allow-power"}
 ```
 
 CodeBlock: 操作ログの例
 
 - VM を変える操作は、実行する前に記録します。記録できない場合は、操作を行わずにエラーを返します。
-- 操作に失敗した場合は、`error` を付けた行をもう 1 行追記します。1 回の呼び出しが複数の行になることがあります。
+- 操作に失敗した場合は、`error` を付けた行をもう 1 行追記します。1 回の呼び出しが複数の行になることがあるため、`call` で対応を確かめます。
+- 入力を送った後に画面を取得できなかった場合も、`the input was sent, but the screen could not be read` で始まる `error` の行を追記します。呼び出し元への結果は、エラーになりません。
 - 入力した文字列とスクリプトは記録しません。誤った引数の内容も、文字列やスクリプトが混ざる可能性があるものは `invalid key` のように置き換えます。
-- 知らない引数や、型の合わない引数を渡した呼び出しは、ツールに届く前に拒否されるため、記録しません。リソースの読み取りも記録しません。
+- 引数が入力の定義に合わない呼び出しは、理由だけを記録します。渡された値と、知らない引数の名前は記録しません。`vm` は、文字列で渡された場合だけ記録します。
+- `tweezers call` は、誤った引数をセッションに送る前に断るため、その場合は記録が残りません。リソースの読み取りも記録しません。
 
 ## 検証済みの範囲
 

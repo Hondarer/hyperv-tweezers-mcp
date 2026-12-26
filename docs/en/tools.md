@@ -22,7 +22,8 @@ For startup options, subcommands, the behavior of the MCP server and the audit l
 
 ### Naming a VM
 
-`vm` takes the name or the ID of a VM that `--allow-vm` allows. Case does not matter.
+`vm` takes the name or the ID of a VM that `--allow-vm` allows. Case does not matter.  
+A value in the form of a GUID, 36 characters with hyphens, is compared only with IDs. If the name of a VM has that form, use the ID of the VM.
 
 In Hyper-V, several VMs can have the same name. If several allowed VMs share the name, the call is an error; use the ID that `vm_list` returns.  
 A VM that is not allowed and a VM that does not exist give the same error.
@@ -44,7 +45,9 @@ When a tool is called from a shell with [tweezers call](reference.md#call), the 
 
 ### Errors
 
-If an operation is not possible, `isError` of the result is `true` and the text in `content` gives the reason. The same applies to unknown arguments and arguments of the wrong type.
+If an operation is not possible, `isError` of the result is `true` and the text in `content` gives the reason. The same applies to unknown arguments, arguments of the wrong type and values out of range. For a wrong argument, the reason gives only its name and what it must be, not the value that was passed and not the name of an unknown argument.
+
+The choices and ranges are in the input schema (`inputSchema`) too. Only the length and form of `text`, `script` and `key` are left out of it and checked when the tool is called.
 
 Tools that are not permitted are listed too. Calling one returns an error that names the startup option it needs.
 
@@ -53,6 +56,12 @@ Tools that are not permitted are listed too. Calling one returns an error that n
 After sending the input, the input tools wait until the screen stops changing, and then return it. The screen counts as still when nothing visible changed for 0.6 seconds. The wait ends after 10 seconds at the latest. In that case the screen at that moment is returned, and the text says `still changing after 10 seconds`.
 
 If the input was sent but the screen could not be read, the result is not an error but a text that starts with `The input was sent, but the screen could not be read`. This keeps the agent from repeating the input.
+
+### Order of inputs
+
+`vm_type`, `vm_key` and `vm_mouse` send one input at a time to a VM. The next one waits until the one before it has returned its screen, so the returned screen does not show the input of another call. Inputs from other `tweezers` processes of the same user wait too.
+
+`vm_screenshot`, `vm_exec`, and power and checkpoint operations do not wait for them.
 
 ### Tool annotations
 
@@ -317,7 +326,9 @@ Table: Arguments of vm_checkpoint_create
 | `name` | string | Yes | Name of the checkpoint, 1 to 100 characters |
 
 The settings of the VM in Hyper-V decide whether it is a standard checkpoint (with the memory) or a production checkpoint (disks only).  
-The notes of the new checkpoint are set to `Created by tweezers`. `own` is decided by them.
+The last line in the notes of the new checkpoint is `Created by tweezers <ID of the checkpoint>`. `own` is `true` only if the ID in this line is the ID of that checkpoint.
+
+If the checkpoint was created but its name and notes could not be written, the error says that it was created. Do not create it again; check with `vm_checkpoint_list`. Delete one that is not needed in Hyper-V Manager.
 
 ### vm_checkpoint_apply
 
@@ -332,7 +343,7 @@ The VM must be off or saved. It stays stopped afterwards, so start it with `star
 
 Deletes a checkpoint. The arguments are `vm` and `checkpoint`. The current state of the VM does not change.
 
-Only checkpoints that `tweezers` created can be deleted. Hyper-V may still merge the disks after the deletion.
+Only checkpoints that `tweezers` created (`own` is `true`) can be deleted. Hyper-V may still merge the disks after the deletion.
 
 ## Running commands in the guest
 
@@ -348,7 +359,7 @@ Table: Arguments of vm_exec
 | --- | --- | --- | --- |
 | `vm` | string | Yes | Name or ID of the VM |
 | `script` | string | Yes | Windows PowerShell script, 1 to 100000 bytes |
-| `timeout_seconds` | integer | | Time limit in seconds, 1 to 600. Default 60 |
+| `timeout_seconds` | integer | | Time limit in seconds, 1 to 600. 60 if left out |
 
 Table: Result of vm_exec
 
@@ -360,7 +371,7 @@ Table: Result of vm_exec
 | `exit_code` | The exit code of `exit` if the script ended with it, or else that of the last program that the script ran. Left out if there is neither |
 | `truncated` | `true` if the output was cut |
 
-- `stdout` and `stderr` hold up to 50000 characters each.
+- `stdout` and `stderr` hold up to 50000 characters each. The rest is dropped, but the script runs to its end.
 - Even if `failed` is `false`, a program may have failed. Check `exit_code` and `stderr` too.
 - Each call uses a new session, so variables and the current directory do not remain for the next call.
 - Calls for the same VM run one at a time, in turn. The time that a call waits is not part of `timeout_seconds`.
@@ -400,6 +411,9 @@ Table: Verified scope
 | Refusal of text that is not ASCII right after the start | Verified | Same as above |
 | `vm_type` with `layout` at a prompt of Windows PowerShell 5.1 (PSReadLine 2.0.0) | Verified | Same host. `us` in a Windows 11 Enterprise LTSC 2024 guest with the US layout, `jp` in a Windows 11 Enterprise guest with the Japanese layout |
 | Linux guest: screen, keys, text, mouse, power and standard checkpoints | Verified | Same host. Debian 13 live with Xfce, generation 2, also in GRUB and on a text console. Text with the US and Japanese layouts |
+| Pairs of input and screen of concurrent calls, refusal of wrong arguments, limit of the output of `vm_exec` | Verified | Automated tests and a real machine (same host, Windows guest, generation 2). On the real machine, all inputs that two processes sent at the same time returned a screen, and 3000 errors and 200000 lines of output were cut and returned within the default time |
+| Mark of a checkpoint: adding it to the notes of the VM, and refusing to delete without a mark or with another ID | Verified | Same host. VM that was off, generation 2 |
+| Finding the checkpoint that was created when another program creates one at the same time | Unverified | The rules are checked by the self-test of `tweezers-worker.exe`. A real conflict was not tried |
 | `tweezers_help` and the help resources | Verified | Automated tests, and calls over standard input and output on Windows 11 |
 | Linux guest with Wayland: text, keys and click | Verified | Same host. Oracle Linux 9 with GNOME. Text typed into a terminal with the Japanese layout |
 | Linux guest: `vm_type` with and without `slow` on a text console, and refusal of text that is not ASCII | Verified | Same host. Ubuntu 22.04, generation 2, US layout. 200 ASCII characters three times without `slow` and once with it; all of them matched |
@@ -418,6 +432,9 @@ Table: Verified scope
 - `vm_key` presses the key at the place that a letter or digit has on a US keyboard. With a German layout in the guest, `ctrl+y` arrives as Ctrl+Z.
 - With layouts other than the US and Japanese ones, some symbol keys of `vm_key` are at other places. If `layout` is not the layout of the guest, another key is pressed without an error.
 - While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
+- Only the `tweezers` processes of the same user wait for each other's input. People, programs in the guest and the `tweezers` of other users can still change the screen.
+- An input that has started is sent to its end even if the call is canceled. Another `tweezers` process of the same user can start its input meanwhile.
+- Anyone who can operate Hyper-V can change the notes of a checkpoint. The mark in them prevents mistakes, not deliberate changes.
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
 - `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
 - If a script of `vm_exec` runs `exit` in `Invoke-Expression`, the exit code is not known. `failed` is `true` then.

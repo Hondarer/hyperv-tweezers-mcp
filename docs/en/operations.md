@@ -56,7 +56,7 @@ Table: Purposes and permissions
 | Have something tried and undone | `--allow-checkpoint` and `--allow-power` | Applying loses the current state of the VM |
 | Have commands run | `--allow-exec` | Scripts can run with the rights of the stored account |
 
-- An ID is safer than a name for a VM. Allowing a name also allows another VM that is given the same name. `Get-VM | Select-Object Name, Id` shows the IDs.
+- An ID is safer than a name for a VM. Allowing a name also allows another VM that is given the same name. Allowing an ID does not allow another VM that has this ID as its name. `Get-VM | Select-Object Name, Id` shows the IDs.
 - To give VMs different permissions, register `tweezers` under different names, such as `tweezers-lab` and `tweezers-build`, each with its own options.
 
 ## When used from a shell
@@ -107,7 +107,7 @@ The following command extracts the calls that were refused or failed.
 
 ```powershell
 Get-Content .\tweezers.jsonl -Encoding utf8 | ConvertFrom-Json |
-    Where-Object { $_.PSObject.Properties['error'] } | Select-Object time, tool, vm, error
+    Where-Object { $_.PSObject.Properties['error'] } | Select-Object time, call, tool, vm, error
 ```
 
 CodeBlock: Extracting the calls that were refused or failed
@@ -120,6 +120,8 @@ CodeBlock: Extracting the calls that were refused or failed
 4. Check the version with `tweezers version`, and start the agent again.
 
 The stored accounts remain after an update.
+
+`vm_checkpoint_delete` cannot delete checkpoints whose notes hold only `Created by tweezers` without an ID. If you do not need them, delete them in Hyper-V Manager.
 
 ## Removing tweezers
 
@@ -144,7 +146,7 @@ Table: Verified scope
 | Target | Status | Method and environment |
 | --- | --- | --- |
 | Refusing VMs and operations that are not allowed, and not returning the names of other VMs | Verified | Automated tests |
-| Not deleting checkpoints that `tweezers` did not create | Verified | Automated tests |
+| Not deleting checkpoints that `tweezers` did not create | Verified | Automated tests and a real machine (see the [Tool Reference](tools.md#verified-scope)) |
 | Not keeping text and scripts in the audit log, and not doing what cannot be recorded | Verified | Automated tests |
 | Storing, reading and deleting accounts | Verified | Automated tests that use Windows Credential Manager |
 

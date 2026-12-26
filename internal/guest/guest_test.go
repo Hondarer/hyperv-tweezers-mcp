@@ -1,20 +1,15 @@
 package guest
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"os/exec"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
 )
@@ -80,6 +75,35 @@ func TestScript(t *testing.T) {
 	}
 }
 
+// The script of runWith keeps 1000 characters each of the output and of the errors.
+func TestLimit(t *testing.T) {
+	const fake = "function Invoke-Command { param([guid]$VMId, $Credential, $ArgumentList, $ScriptBlock)\n" +
+		"Start-Job -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList | Receive-Job -Wait -AutoRemoveJob }\n"
+	for name, tt := range map[string]struct {
+		script         string
+		stdout, stderr int // at least
+		truncated      bool
+	}{
+		"output at the limit":   {`'x' * 998; exit 3`, 998, 0, false}, // and a line ending
+		"output over the limit": {`'x' * 999; exit 3`, 1000, 0, true},
+		"many lines":            {`1..100000 | ForEach-Object { 'line' }; exit 3`, 0, 0, true},
+		"error at the limit":    {`cmd /c "echo $('x' * 999)>&2"; exit 3`, 0, 0, false},
+		"many errors":           {`1..3000 | ForEach-Object { Write-Error "bad $_" }; 'end'; exit 3`, 3, 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, err := runWith(t, fake, tt.script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, errs := utf8.RuneCountInString(r.Stdout), utf8.RuneCountInString(r.Stderr)
+			if r.Truncated != tt.truncated || r.Failed || r.ExitCode == nil || *r.ExitCode != 3 || out < tt.stdout || out > 1000 || errs < tt.stderr || errs > 1000 {
+				t.Errorf("%d and %d characters, %+v", out, errs, r)
+			}
+		})
+	}
+}
+
 // A script can end the PowerShell process of the guest. The jobs of TestScript cannot stand in for that:
 // Windows PowerShell sometimes misses that the process of a job is gone, and the job stays "Running".
 func TestLostResult(t *testing.T) {
@@ -103,79 +127,6 @@ func runWith(t *testing.T, fake, text string) (*Result, error) {
 		t.Fatal(err)
 	}
 	return decode(out)
-}
-
-const lockEnv = "TWEEZERS_TEST_LOCK"
-
-// TestMain lets this program hold the lock of a VM as another process.
-func TestMain(m *testing.M) {
-	if id := os.Getenv(lockEnv); id != "" {
-		if _, err := lock(context.Background(), id); err != nil {
-			fmt.Println(err)
-			os.Exit(1)
-		}
-		fmt.Println("locked")
-		time.Sleep(time.Minute) // until it is killed
-	}
-	os.Exit(m.Run())
-}
-
-func TestLock(t *testing.T) {
-	const id = "00000000-0000-0000-0000-00000000AAAA"
-	var running, most atomic.Int32
-	var wg sync.WaitGroup
-	for range 5 {
-		wg.Go(func() {
-			unlock, err := lock(t.Context(), id)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			defer unlock()
-			if n := running.Add(1); n > most.Load() {
-				most.Store(n)
-			}
-			time.Sleep(20 * time.Millisecond)
-			running.Add(-1)
-		})
-	}
-	wg.Wait()
-	if most.Load() != 1 {
-		t.Errorf("%d calls ran at the same time", most.Load())
-	}
-
-	other := exec.Command(os.Args[0])
-	other.Env = append(os.Environ(), lockEnv+"="+strings.ToLower(id))
-	out, err := other.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := other.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer other.Process.Kill()
-	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "locked\n" {
-		t.Fatalf("the other process: %q", line)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	if _, err := lock(ctx, id); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("err = %v while another process holds the lock", err)
-	}
-	if unlock, err := lock(t.Context(), "other-vm"); err != nil {
-		t.Errorf("another VM: %v", err)
-	} else {
-		unlock()
-	}
-	other.Process.Kill()
-	other.Wait()
-	ctx, cancel = context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	unlock, err := lock(ctx, id)
-	if err != nil {
-		t.Fatalf("after the other process was killed: %v", err)
-	}
-	unlock()
 }
 
 func TestDecode(t *testing.T) {

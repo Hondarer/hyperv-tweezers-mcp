@@ -30,12 +30,12 @@ type helpIn struct {
 	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, policy, limits or shell"`
 }
 
-func (d Deps) addHelp(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
+func (d Deps) addHelp(s *server) {
+	addTool(s, &mcp.Tool{
 		Name:        "tweezers_help",
 		Description: "Return the usage guide of tweezers for a topic: how to use the tools together, what is permitted, and the limits.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-	}, d.help)
+	}, d.help, oneOf("topic", helpTopics))
 	for _, topic := range helpTopics {
 		uri := helpResourcePrefix + topic
 		title := strings.TrimPrefix(strings.SplitN(helpText(topic), "\n", 2)[0], "# ")
@@ -47,14 +47,14 @@ func (d Deps) addHelp(s *mcp.Server) {
 	}
 }
 
-func (d Deps) help(_ context.Context, _ *mcp.CallToolRequest, in helpIn) (*mcp.CallToolResult, any, error) {
+func (d Deps) help(ctx context.Context, _ *mcp.CallToolRequest, in helpIn) (*mcp.CallToolResult, any, error) {
 	topic := cmp.Or(in.Topic, "overview")
 	var err error
 	if !slices.Contains(helpTopics, topic) {
 		// Neither the record nor the error quotes the topic: it may be text sent to the wrong tool.
 		topic, err = "invalid topic", fmt.Errorf("unknown topic; use one of: %s", strings.Join(helpTopics, ", "))
 	}
-	if err := d.record(audit.Record{Tool: "tweezers_help", Detail: topic}, err); err != nil {
+	if err := d.record(ctx, audit.Record{Tool: "tweezers_help", Detail: topic}, err); err != nil {
 		return nil, nil, err
 	}
 	return text(d.helpTopic(topic)), nil, nil

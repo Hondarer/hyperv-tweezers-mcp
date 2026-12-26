@@ -19,6 +19,7 @@ import (
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/job"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/vmlock"
 )
 
 //go:embed exec.ps1
@@ -40,7 +41,9 @@ type Result struct {
 // When ctx ends or the timeout is reached, the process is killed and the session closes with it.
 // Calls for the same VM run one at a time. The timeout does not include the time that a call waits for others.
 func Run(ctx context.Context, c cred.Credential, text string, timeout time.Duration) (*Result, error) {
-	unlock, err := lock(ctx, c.VMID)
+	// PowerShell Direct mixes up sessions that are opened at the same time: they fail with errors about the
+	// credential, and so may the ones that follow.
+	unlock, err := vmlock.Lock(ctx, vmlock.Exec, c.VMID)
 	if err != nil {
 		return nil, err
 	}

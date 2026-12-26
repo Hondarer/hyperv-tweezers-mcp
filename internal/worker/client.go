@@ -24,6 +24,7 @@ type Client struct {
 	path    string
 	args    []string // tests only
 	timeout time.Duration
+	turn    chan struct{} // holds one value while a request is with the worker
 
 	mu     sync.Mutex
 	proc   *process
@@ -32,20 +33,50 @@ type Client struct {
 
 // NewClient returns a client for the worker executable at path.
 func NewClient(path string) *Client {
-	return &Client{path: path, timeout: callTimeout}
+	return &Client{path: path, timeout: callTimeout, turn: make(chan struct{}, 1)}
 }
 
-// Call sends req and waits for its response. A canceled call leaves the worker running: an input that has
-// been sent completes, so that no key stays pressed.
+// Call sends req and waits for its response. The worker runs one operation at a time, so a request is sent only
+// after the one before it was answered. Its time limit starts then: a request that waited in the worker would
+// reach its limit during the operation of another call, and stopping the worker would end that one too.
+//
+// A canceled call leaves the worker running: an input that has been sent completes, so that no key stays pressed.
 func (c *Client) Call(ctx context.Context, req Request) (*Response, error) {
-	if err := ctx.Err(); err != nil {
+	select {
+	case c.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil { // both cases above can be ready
+		<-c.turn
 		return nil, err
 	}
+	type result struct {
+		res *Response
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		// This goes on after ctx was canceled. Without it nobody would stop a worker that hangs in the canceled
+		// operation, and the calls after it would wait forever.
+		defer func() { <-c.turn }()
+		res, err := c.send(req)
+		done <- result{res, err}
+	}()
+	select {
+	case r := <-done:
+		return r.res, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *Client) send(req Request) (*Response, error) {
 	p, err := c.process()
 	if err != nil {
 		return nil, err
 	}
-	return p.call(ctx, req, c.timeout+time.Duration(req.TimeoutMs)*time.Millisecond)
+	return p.call(req, c.timeout+time.Duration(req.TimeoutMs)*time.Millisecond)
 }
 
 // Close ends the worker. Later calls fail.
@@ -71,7 +102,7 @@ func (c *Client) process() (*process, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start the worker: %w", err)
 	}
-	res, err := p.call(context.Background(), Request{Op: "hello"}, c.timeout)
+	res, err := p.call(Request{Op: "hello"}, c.timeout)
 	if err == nil && (res.Hello == nil || res.Hello.Protocol != ProtocolVersion) {
 		err = errors.New("the protocol versions differ; use tweezers and tweezers-worker from the same release")
 	}
@@ -88,8 +119,6 @@ type process struct {
 	cmd   *exec.Cmd
 	stdin io.WriteCloser
 	job   *job.Job
-
-	writeMu sync.Mutex // keeps request lines whole
 
 	mu      sync.Mutex
 	nextID  int64
@@ -143,7 +172,8 @@ func (p *process) read(stdout io.Reader) {
 	close(p.done)
 }
 
-func (p *process) call(ctx context.Context, req Request, timeout time.Duration) (*Response, error) {
+// call must not run twice at the same time.
+func (p *process) call(req Request, timeout time.Duration) (*Response, error) {
 	ch := make(chan *Response, 1)
 	p.mu.Lock()
 	p.nextID++
@@ -161,10 +191,7 @@ func (p *process) call(ctx context.Context, req Request, timeout time.Duration) 
 		forget()
 		return nil, err
 	}
-	p.writeMu.Lock()
-	_, err = p.stdin.Write(append(line, '\n'))
-	p.writeMu.Unlock()
-	if err != nil {
+	if _, err := p.stdin.Write(append(line, '\n')); err != nil {
 		forget()
 		return nil, errors.New("the worker ended")
 	}
@@ -177,12 +204,10 @@ func (p *process) call(ctx context.Context, req Request, timeout time.Duration) 
 			return nil, errors.New(res.Error)
 		}
 		return res, nil
-	case <-ctx.Done():
-		forget()
-		return nil, ctx.Err()
 	case <-timer.C:
 		forget()
 		p.kill()
+		<-p.done // or the next call would still use this process
 		return nil, fmt.Errorf("the worker did not answer in %s and was stopped", timeout)
 	case <-p.done:
 		return nil, errors.New("the worker ended before it answered; the operation may have taken effect")

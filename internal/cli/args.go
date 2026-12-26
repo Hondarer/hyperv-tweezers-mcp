@@ -47,7 +47,6 @@ func arguments(schema *jsonschema.Schema, pairs []string, jsonFile string, stdin
 			return nil, errors.New("--json: this is not a JSON object in UTF-8")
 		}
 	}
-	known := fmt.Errorf("unknown argument; the tool takes: %s", strings.Join(slices.Sorted(keys(schema)), ", "))
 	seen := map[string]bool{}
 	for _, pair := range pairs {
 		key, value, ok := strings.Cut(pair, "=")
@@ -56,7 +55,7 @@ func arguments(schema *jsonschema.Schema, pairs []string, jsonFile string, stdin
 		}
 		prop := schema.Properties[key]
 		if prop == nil {
-			return nil, known
+			return nil, tools.UnknownArgument(schema)
 		}
 		if seen[key] {
 			return nil, fmt.Errorf("%s is given more than once", key)
@@ -80,45 +79,12 @@ func arguments(schema *jsonschema.Schema, pairs []string, jsonFile string, stdin
 		case isFile:
 			value = file // @@ stands for a value that starts with @
 		}
-		v, err := convert(prop, value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", key, err)
-		}
-		args[key] = v
+		args[key] = convert(prop, value)
 	}
-	for key, value := range args {
-		prop := schema.Properties[key]
-		if prop == nil {
-			return nil, known
-		}
-		if !fits(prop, value) {
-			return nil, fmt.Errorf("%s must be: %s", key, typeOf(prop))
-		}
-	}
-	for _, key := range schema.Required {
-		if _, ok := args[key]; !ok {
-			return nil, fmt.Errorf("%s is required", key)
-		}
-	}
-	// This finds what the checks above do not know. Its error may quote a value.
-	resolved, err := schema.Resolve(nil)
-	if err != nil {
-		return nil, fmt.Errorf("the input schema of the tool: %w", err)
-	}
-	if resolved.Validate(args) != nil {
-		return nil, errors.New("the arguments do not fit the input schema of the tool; see it with: tweezers tools --schema TOOL")
+	if err := tools.CheckArguments(schema, args); err != nil {
+		return nil, err
 	}
 	return args, nil
-}
-
-func keys(schema *jsonschema.Schema) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for key := range schema.Properties {
-			if !yield(key) {
-				return
-			}
-		}
-	}
 }
 
 // withoutPath drops the path from the error of a file operation.
@@ -130,46 +96,21 @@ func withoutPath(err error) error {
 	return err
 }
 
-func typeOf(schema *jsonschema.Schema) string {
-	if schema.Type != "" {
-		return schema.Type
-	}
-	return strings.Join(schema.Types, " or ")
-}
-
-// convert returns the value with the type that the schema asks for. The tools take only these types.
-func convert(schema *jsonschema.Schema, value string) (any, error) {
+// convert returns the value with the type that the schema asks for. The tools take only these types. A value that
+// does not have the type stays a text, which CheckArguments refuses.
+func convert(schema *jsonschema.Schema, value string) any {
 	switch schema.Type {
 	case "integer":
-		n, err := strconv.Atoi(strings.TrimSpace(value))
-		if err != nil {
-			return nil, errors.New("this is not an integer")
+		if n, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+			return n
 		}
-		return n, nil
 	case "boolean":
 		switch strings.TrimSpace(value) {
 		case "true":
-			return true, nil
+			return true
 		case "false":
-			return false, nil
+			return false
 		}
-		return nil, errors.New("use true or false")
 	}
-	return value, nil
-}
-
-func fits(schema *jsonschema.Schema, value any) bool {
-	switch schema.Type {
-	case "string":
-		_, ok := value.(string)
-		return ok
-	case "boolean":
-		_, ok := value.(bool)
-		return ok
-	case "integer":
-		f, ok := value.(float64) // from --json
-		_, isInt := value.(int)
-		return isInt || ok && f == float64(int64(f))
-	}
-	return true
+	return value
 }

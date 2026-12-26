@@ -42,7 +42,7 @@ func fakeWorker(mode string) {
 		case "slow":
 			time.Sleep(300 * time.Millisecond)
 		case "hang":
-			select {}
+			time.Sleep(time.Hour) // Go ends a program in which nothing can run any more, so select {} is no hang
 		case "crash":
 			os.Exit(3)
 		case "pid":
@@ -104,14 +104,75 @@ func TestCancelKeepsWorker(t *testing.T) {
 	}
 }
 
+// Each call has the full time limit for itself, however long it waited for others.
+func TestOneAtATime(t *testing.T) {
+	c := newFake(t, "")
+	first := pid(t, c)
+	c.timeout = 500 * time.Millisecond // slow takes 300
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			if _, err := c.Call(context.Background(), Request{Op: "slow"}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if again := pid(t, c); again != first {
+		t.Error("the worker restarted")
+	}
+}
+
+func TestCancelWhileWaiting(t *testing.T) {
+	c := newFake(t, "")
+	first := pid(t, c)
+	var wg sync.WaitGroup
+	wg.Go(func() { c.Call(context.Background(), Request{Op: "slow"}) })
+	for len(c.turn) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.Call(ctx, Request{Op: "crash"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("crash: %v", err)
+	}
+	wg.Wait()
+	if again := pid(t, c); again != first {
+		t.Error("the canceled request was sent")
+	}
+}
+
+// A worker that hangs in a canceled operation is stopped at the time limit, and the next call gets a new one.
+func TestCancelHang(t *testing.T) {
+	c := newFake(t, "")
+	first := pid(t, c)
+	c.timeout = 500 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := c.Call(ctx, Request{Op: "hang"}); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 400*time.Millisecond {
+		t.Errorf("hang: %v after %s", err, time.Since(start))
+	}
+	next, cancelNext := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancelNext()
+	c.turn <- struct{}{} // the watch ended
+	c.timeout = callTimeout
+	<-c.turn
+	res, err := c.Call(next, Request{Op: "pid"})
+	if err != nil || res.VMs[0].ID == first {
+		t.Errorf("after the hang: %+v, %v", res, err)
+	}
+}
+
 func TestRestart(t *testing.T) {
 	for _, op := range []string{"crash", "hang"} {
 		t.Run(op, func(t *testing.T) {
 			c := newFake(t, "")
 			first := pid(t, c)
 			c.timeout = 500 * time.Millisecond
-			if _, err := c.Call(context.Background(), Request{Op: op}); err == nil {
-				t.Fatal("no error")
+			want := map[string]string{"crash": "ended before it answered", "hang": "did not answer in 500ms"}[op]
+			if _, err := c.Call(context.Background(), Request{Op: op}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want %q", err, want)
 			}
 			c.mu.Lock()
 			p := c.proc

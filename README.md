@@ -82,7 +82,7 @@ Table: Documentation
 
 An agent that can accept UAC prompts has administrator rights in the VM. Use VMs that may break or that you can restore.
 
-- Only VMs named with `--allow-vm` (name or ID, repeatable) can be used. Without it, no VM can be used.
+- Only VMs named with `--allow-vm` (name or ID, repeatable) can be used. A value in the form of an ID is never taken as a name. Without the option, no VM can be used.
 - By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools.
 - Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
 - `--audit-log FILE` records each tool call as JSON Lines. Typed text and scripts are not recorded, only their length.
@@ -179,7 +179,7 @@ Table: ドキュメント
 
 UAC のプロンプトを承認できるエージェントは、VM の管理者権限を持つのと同じです。壊れてもよい VM か、元に戻せる VM で使ってください。
 
-- `--allow-vm` (名前か ID、複数指定可) で指定した VM だけを使えます。指定しなければ、どの VM も使えません。
+- `--allow-vm` (名前か ID、複数指定可) で指定した VM だけを使えます。ID の形の値は、名前としては扱いません。指定しなければ、どの VM も使えません。
 - 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。
 - 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
 - `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列とスクリプトは記録せず、長さだけを残します。
