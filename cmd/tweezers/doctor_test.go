@@ -75,7 +75,7 @@ func TestDoctorReport(t *testing.T) {
 		code       int
 		want       []string
 	}{
-		{"current", os.Args[0], nil, 0, []string{"ok", "protocol 6", "warning", "folder exists"}},
+		{"current", os.Args[0], nil, 0, []string{"ok", "protocol 7", "warning", "folder exists"}},
 		{"old", os.Args[0], []string{"--allow-switch", "lan"}, 1, []string{"error", "protocol mismatch", "same release", "skipped", "--allow-switch"}},
 		{"current", os.Args[0], []string{"--allow-vm", "unknown"}, 1, []string{"error", "unknown", "not found"}},
 		{"current", os.Args[0], []string{"--allow-iso", missing}, 1, []string{"error", "--allow-iso", "folder unavailable", "connected"}},

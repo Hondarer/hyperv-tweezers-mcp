@@ -56,6 +56,14 @@ internal sealed partial class HyperV
             return;
         try
         {
+            status.Kernel = KernelName(KernelOf(system));
+        }
+        catch (Exception)
+        {
+            // Not known, as right after the start.
+        }
+        try
+        {
             if (ServiceEnabled(vm, "Heartbeat"))
             {
                 using var heartbeat = Device(system, "Msvm_HeartbeatComponent");

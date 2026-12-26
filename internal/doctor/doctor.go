@@ -35,7 +35,7 @@ type Config struct {
 }
 
 // used holds the integration services that tweezers needs: for vm_wait, for shutdown and restart, and to tell whether the
-// guest is Windows.
+// guest runs Windows or Linux.
 var used = []string{"heartbeat", "shutdown", "key_value"}
 
 type report []Check
@@ -146,7 +146,7 @@ func (c Config) vms(ctx context.Context, r *report, vms []worker.VM) {
 	}
 	for _, vm := range allowed {
 		name := fmt.Sprintf("VM %q (%s) ", vm.Name, vm.ID)
-		c.status(ctx, r, name, vm.ID)
+		kernel := c.status(ctx, r, name, vm.ID)
 		item := name + "account stored"
 		switch {
 		case c.Accounts == nil || err != nil:
@@ -158,15 +158,24 @@ func (c Config) vms(ctx context.Context, r *report, vms []worker.VM) {
 		default:
 			r.add(item, "ok", "no", "")
 		}
+		if i := slices.IndexFunc(accounts, func(a cred.Credential) bool { return strings.EqualFold(vm.ID, a.VMID) }); i >= 0 && kernel == "linux" {
+			if accounts[i].HostKey == "" {
+				r.add(name+"SSH server key stored", "warning", "no", "Repeat tweezers credential set VM while the VM runs. Without the key, only a Hyper-V socket is used.")
+			} else {
+				r.add(name+"SSH server key stored", "ok", "yes", "")
+			}
+		}
 	}
 }
 
-func (c Config) status(ctx context.Context, r *report, name, id string) {
+// status returns the kernel of the guest if it is known.
+func (c Config) status(ctx context.Context, r *report, name, id string) (kernel string) {
 	res, err := c.Worker.Call(ctx, worker.Request{Op: "status", VM: id})
 	if err != nil || res.Status == nil {
 		r.add(name+"status", "error", "state and heartbeat unavailable", "Check the VM in Hyper-V Manager.")
 	} else {
 		s := res.Status
+		kernel = s.Kernel
 		if s.State == "running" {
 			r.add(name+"state", "ok", s.State, "")
 		} else {
@@ -181,19 +190,22 @@ func (c Config) status(ctx context.Context, r *report, name, id string) {
 	res, err = c.Worker.Call(ctx, worker.Request{Op: "info", VM: id})
 	if err != nil || res.Info == nil || len(res.Info.Services) == 0 || slices.Contains(res.Info.Unavailable, "services") {
 		r.add(name+"services", "error", "integration services unavailable", "Check integration services in Hyper-V Manager.")
-		return
+		return kernel
 	}
 	for _, s := range res.Info.Services {
 		item := name + "service " + s.Name
 		switch {
 		case s.Enabled:
 			r.add(item, "ok", "enabled", "")
+		case s.Name == "key_value":
+			r.add(item, "warning", "disabled; vm_exec and file copies cannot tell Windows from Linux", "Enable this integration service in the settings of the VM.")
 		case slices.Contains(used, s.Name):
 			r.add(item, "warning", "disabled", "Enable this integration service in the settings of the VM.")
 		default:
 			r.add(item, "ok", "disabled; tweezers does not need it", "")
 		}
 	}
+	return kernel
 }
 
 func (c Config) switches(ctx context.Context, r *report) {

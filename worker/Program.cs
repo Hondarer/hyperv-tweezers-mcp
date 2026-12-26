@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Tweezers.Worker;
 
-const int ProtocolVersion = 6;
+const int ProtocolVersion = 7;
 
 if (args is ["--self-test"])
     return SelfTest.Run();

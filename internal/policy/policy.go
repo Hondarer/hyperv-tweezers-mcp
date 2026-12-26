@@ -23,7 +23,7 @@ type Policy struct {
 	AllowPower Actions
 	// AllowCheckpoint permits the CheckpointActions that it holds.
 	AllowCheckpoint Actions
-	// AllowExec permits running PowerShell in the guest.
+	// AllowExec permits running scripts in the guest.
 	AllowExec bool
 	// CopyTo and CopyFrom hold the folders of the host whose files may be sent to VMs, and that may receive files of
 	// VMs. They are absolute paths, as are those in ISO.

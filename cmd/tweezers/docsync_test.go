@@ -66,8 +66,8 @@ func optionNames() []string {
 func commandOptions() []string {
 	_, _, _, register, _ := parseRegister(nil)
 	_, _, start := startFlags()
-	// The options of "credential set" are parsed where they are used.
-	return slices.Concat(flagNames(register), flagNames(start), cli.OptionNames(), []string{"--user", "--password-stdin"})
+	set, _ := setFlags()
+	return slices.Concat(flagNames(register), flagNames(start), cli.OptionNames(), flagNames(set))
 }
 
 // firstCells returns the first name in backticks of each row of the tables between heading and the next

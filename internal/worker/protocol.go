@@ -4,7 +4,7 @@
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 6
+const ProtocolVersion = 7
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
@@ -74,6 +74,7 @@ type Status struct {
 	Heartbeat string `json:"heartbeat"`         // ok, no_contact, error, off (not running, or the service is disabled)
 	Started   string `json:"started,omitempty"` // RFC 3339 with seconds; only while the VM runs or is paused
 	Uptime    int64  `json:"uptimeSeconds,omitempty"`
+	Kernel    string `json:"kernel,omitempty"` // windows, linux or other; empty while it is not known
 }
 
 // Info describes a VM. Unavailable names the fields of it that could not be read.
@@ -113,6 +114,7 @@ type Network struct {
 	Name       string `json:"name"`
 	SwitchID   string `json:"switchId"` // empty when it is not connected
 	SwitchName string `json:"switchName"`
+	MAC        string `json:"mac"` // 12 hexadecimal digits, to find the address of the guest
 }
 
 // Disk is a virtual hard disk or a disk of the host. Its path stays in the worker.

@@ -120,7 +120,7 @@ internal sealed partial class HyperV
 
     private NetworkInfo Adapter(ManagementObject adapter, ManagementObject? port)
     {
-        var info = new NetworkInfo { Id = (string)adapter["InstanceID"], Name = (string)adapter["ElementName"] };
+        var info = new NetworkInfo { Id = (string)adapter["InstanceID"], Name = (string)adapter["ElementName"], Mac = (string?)adapter["Address"] };
         if (port == null || (ushort)port["EnabledState"] == 3)
             return info;
         if ((ushort)port["EnabledState"] != 2)

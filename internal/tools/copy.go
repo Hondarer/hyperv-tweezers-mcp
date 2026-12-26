@@ -20,7 +20,7 @@ type CopyFunc func(ctx context.Context, vm worker.VM, transfer guest.Transfer, w
 type copyIn struct {
 	VM        string `json:"vm" jsonschema:"VM name or ID"`
 	HostPath  string `json:"host_path" jsonschema:"absolute file path in an allowed host folder"`
-	GuestPath string `json:"guest_path" jsonschema:"absolute file path starting with a drive in the Windows guest"`
+	GuestPath string `json:"guest_path" jsonschema:"absolute file path in the guest, starting with a drive in Windows and with / in Linux"`
 	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"replace an existing destination file"`
 }
 
@@ -44,8 +44,21 @@ func (d Deps) addCopy(s *server) {
 			return d.copyFile(ctx, req, tool, in)
 		})
 	}
-	add("vm_copy_to", "from the host to a Windows guest")
-	add("vm_copy_from", "from a Windows guest to the host")
+	add("vm_copy_to", "from the host to a Windows or Linux guest")
+	add("vm_copy_from", "from a Windows or Linux guest to the host")
+}
+
+// namesGuestFile accepts the paths of both kinds of guests. Guests.Copy compares the kind.
+func namesGuestFile(path string) bool {
+	if strings.ContainsAny(path, "\x00\r\n") {
+		return false
+	}
+	if strings.HasPrefix(path, "/") {
+		name := path[strings.LastIndexByte(path, '/')+1:]
+		return !strings.HasPrefix(path, "//") && name != "" && name != "." && name != ".."
+	}
+	_, name := filepath.Split(path)
+	return policy.IsLocalPath(path) && filepath.IsLocal(path[3:]) && !strings.ContainsAny(path[2:], ":*?") && strings.TrimRight(name, ". ") != ""
 }
 
 func (d Deps) copyFile(ctx context.Context, req *mcp.CallToolRequest, tool string, in copyIn) (*mcp.CallToolResult, copyOut, error) {
@@ -62,10 +75,8 @@ func (d Deps) copyFile(ctx context.Context, req *mcp.CallToolRequest, tool strin
 	if invalid == nil {
 		tr.Folder, tr.Relative, invalid = policy.Within(folders, in.HostPath)
 	}
-	_, name := filepath.Split(in.GuestPath)
-	if invalid == nil && (!policy.IsLocalPath(in.GuestPath) || !filepath.IsLocal(in.GuestPath[3:]) ||
-		strings.ContainsAny(in.GuestPath[2:], ":*?\x00\r\n") || strings.TrimRight(name, ". ") == "") {
-		invalid = errors.New("guest_path must name a file starting with a drive, without a stream or wildcard")
+	if invalid == nil && !namesGuestFile(in.GuestPath) {
+		invalid = errors.New("guest_path must name a file: starting with a drive in a Windows guest, without a stream or wildcard, or starting with / in a Linux guest")
 	}
 	if invalid == nil {
 		// What is not a path may be text for another tool, so only paths are recorded.

@@ -33,6 +33,12 @@ func TestInfo(t *testing.T) {
 			t.Errorf("missing %s in %s", want, msg)
 		}
 	}
+	h.info.Kernel, h.info.Guest = "linux", nil
+	h.info.Networks[0].MAC = "00155D010203"
+	h.info.Unavailable = []string{"guest"}
+	if _, msg := call(t, connect(t, d), "vm_info", map[string]any{"vm": "lab"}); !strings.Contains(msg, `"reported_by_guest":{"kernel":"linux"}`) || strings.Contains(msg, "unavailable") || strings.Contains(msg, "00155D") {
+		t.Errorf("only the kernel is known: %s", msg)
+	}
 	if strings.Contains(msg, "private") || strings.Contains(msg, `"disks":`) || strings.Contains(msg, `"services":`) {
 		t.Error(msg)
 	}
@@ -62,7 +68,7 @@ func TestRestart(t *testing.T) {
 	}
 }
 
-func TestWaitPowerShell(t *testing.T) {
+func TestWaitExec(t *testing.T) {
 	for _, tt := range []struct {
 		p     policy.Policy
 		retry bool
@@ -84,7 +90,7 @@ func TestWaitPowerShell(t *testing.T) {
 			}
 			return false, nil
 		}
-		res, msg := call(t, connect(t, d), "vm_wait", map[string]any{"vm": "lab", "until": "powershell"})
+		res, msg := call(t, connect(t, d), "vm_wait", map[string]any{"vm": "lab", "until": "exec"})
 		if calls != tt.calls || res.IsError == tt.retry {
 			t.Errorf("calls %d, want %d: %s", calls, tt.calls, msg)
 		}

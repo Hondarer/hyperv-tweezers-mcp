@@ -28,7 +28,7 @@ tweezers session list
 tweezers session stop [--session NAME]
 tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
 tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [KEY=VALUE ...]
-tweezers credential set [--user NAME] [--password-stdin] VM
+tweezers credential set [--user NAME] [--password-stdin] [--key FILE] [--address HOST] [--host-key FINGERPRINT] VM
 tweezers credential delete VM
 tweezers credential list
 tweezers doctor [options]
@@ -70,7 +70,7 @@ Table: Startup options
 | `--allow-input` | Off | Permit keyboard and mouse input |
 | `--allow-power` | Off | Permit starting and stopping VMs, or [some of the actions](#permitting-some-of-the-actions) |
 | `--allow-checkpoint` | Off | Permit listing, creating and applying checkpoints, and deleting those that `tweezers` created, or [some of the actions](#permitting-some-of-the-actions) |
-| `--allow-exec` | Off | Permit running PowerShell with the stored accounts |
+| `--allow-exec` | Off | Permit running scripts with the stored accounts |
 | `--allow-copy-to DIR` | None | Permit copying files of this folder of the host to VMs. Repeatable |
 | `--allow-copy-from DIR` | None | Permit copying files of VMs into this folder of the host. Repeatable |
 | `--copy-limit SIZE` | `1GB` | Largest file that can be copied. Permits nothing by itself |
@@ -206,9 +206,9 @@ Table: Operations of credential
 
 | Operation | What it does |
 | --- | --- |
-| `credential set VM` | Store an account, replacing the one that is stored. Asks for the user name and the password |
+| `credential set VM` | Store an account, replacing the one that is stored. Asks for the user name and the password. For a Linux VM that runs, it also stores the key of the SSH server |
 | `credential delete VM` | Delete an account. Works with the name or ID of the VM at the time of storing, even if the VM no longer exists |
-| `credential list` | Print the ID and name of each VM and the user name, without the password |
+| `credential list` | Print the ID and name of each VM, the user name, how to sign in (`password` or `key`) and the stored address, without the password and the key |
 
 `VM` is the name or ID of a VM. It is compared in the same way as [--allow-vm](#options).
 
@@ -218,8 +218,29 @@ Table: Options of credential set
 | --- | --- |
 | `--user NAME` | User name in the guest |
 | `--password-stdin` | Read the password from the first line of standard input. Needs `--user` |
+| `--key FILE` | Linux only. File of the private key for the sign-in (format of OpenSSH or PEM). The password is used only for `sudo` and can be left out |
+| `--address HOST` | Linux only. IP address or host name of the SSH server, for when it is not found automatically |
+| `--host-key FINGERPRINT` | Linux only. Fingerprint of the key of the server (starts with `SHA256:`), instead of confirming it on the screen |
 
-Write the options before the VM. There is no way to pass the password as an argument, because other programs can see command lines.
+Write the options before the VM. There is no way to pass the password as an argument, because other programs can see command lines. Storing an account again replaces everything, including the key and the address.
+
+For a private key with a passphrase, the command asks for the passphrase and stores the decrypted key. The file does not change. The types Ed25519, ECDSA and RSA are supported.
+
+#### Server key of a Linux VM
+
+If a Linux VM is running, `credential set` connects to its SSH server and gets the key. It does not try to sign in.
+
+Table: What happens with the key of the server
+
+| Situation | Action |
+| --- | --- |
+| Connects over a [Hyper-V socket](operations.md#setting-up-a-hyper-v-socket) | Stores the key without a question, because the other end is always that VM |
+| Connects only over the network | Shows the fingerprint of the key, and stores it if you answer `y` |
+| `--host-key` is given | Stores the key if the fingerprint matches. Otherwise stores nothing and ends with an error |
+| Connects only over the network, and the question cannot be answered (for example with `--password-stdin`) | Shows the fingerprint, stores nothing and ends with an error |
+| The VM is off or does not answer | Stores the account without the key and tells you to store it again. With `--key`, `--address` or `--host-key`, a VM that is off is an error. With `--host-key`, a VM that does not answer is an error too |
+
+Without the key, `tweezers` connects only over a Hyper-V socket.
 
 ### doctor
 
@@ -232,12 +253,12 @@ Table: What is checked
 | Executables | The version, and whether the protocol of `tweezers-worker.exe` matches |
 | Rights | Whether it runs elevated, and whether it can connect to Hyper-V |
 | `--allow-vm`, `--allow-switch` | Values that are not found, and values that several have as their name |
-| Allowed VMs | State, heartbeat, integration services, and whether an account is stored |
+| Allowed VMs | State, heartbeat, integration services, and whether an account is stored. For a Linux VM with an account, whether the key of its server is stored |
 | Permitted folders | Whether they exist |
 | Audit log | Whether it can be written. If the file does not exist, it is not created, and only the folder is checked |
 
 ```text
-ok      worker: protocol 6
+ok      worker: protocol 7
 ok      Hyper-V: connected
 error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
 ```
@@ -259,7 +280,7 @@ Table: Specification of the MCP server
 | Transport | Standard input and output. Standard output carries MCP messages only; diagnostics go to standard error |
 | Server name | `tweezers` |
 | Tools | 22. All of them are listed, permitted or not. With `--hide-disabled-tools`, only the permitted ones |
-| Resources | 10, `tweezers://help/<topic>` (`text/markdown`) |
+| Resources | 11, `tweezers://help/<topic>` (`text/markdown`) |
 | End | Ends when standard input is closed. The processes that `tweezers` started end too |
 
 ### Guidance for the agent
@@ -288,7 +309,9 @@ Table: Processes that tweezers starts
 | Process | Purpose |
 | --- | --- |
 | `tweezers-worker.exe` | Operating Hyper-V. One for the screen and input, one for power, checkpoints and the configuration, each started when it is first needed |
-| `powershell.exe` | `vm_exec`, copies of files, and `powershell` of `vm_wait`. One per call (for `vm_wait`, one per try) |
+| `powershell.exe` | `vm_exec`, copies of files, and `exec` of `vm_wait` in Windows guests. One per call (for `vm_wait`, one per try) |
+
+`tweezers.exe` itself connects to Linux guests with SSH. It opens and closes a connection per call (for `vm_wait`, per try).
 
 The process for the screen and input also reads the list of checkpoints and the information about VMs, so that they do not wait for other operations.
 
@@ -328,7 +351,7 @@ Table: Content of detail
 | `vm_dvd` | Action, ID of the drive and path of the ISO to insert |
 | `vm_configure` | Number of virtual processors and memory before and after the change |
 | `vm_network` | ID of the adapter, and IDs of the virtual switches before and after the change |
-| `vm_exec` | Size of the script in bytes |
+| `vm_exec` | Size of the script in bytes, and `sudo` if it was set |
 | `vm_copy_to`, `vm_copy_from` | Paths on the host and in the guest, and whether to replace. At the end, another line adds the size |
 | `vm_operation_status`, `vm_operation_cancel` | Number of the operation, or `unknown operation` if it was not found |
 | Calls whose arguments do not fit the input schema (all tools) | `invalid arguments` |
@@ -360,7 +383,9 @@ Table: Verified scope
 | Registration with agents | Verified | See the [User Guide](user-guide.md#verified-scope) |
 | `session`, `tools` and `call` | Verified | See [Using tweezers from Agents That Cannot Register MCP Servers](cli-without-mcp.md#verified-scope) |
 | Operating VMs with the tools | Verified | See the [Tools Reference](tools.md#verified-scope) |
-| `doctor` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2) |
+| `doctor` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows and Linux guests, generation 2) |
+| `credential` for a Linux VM: `--password-stdin`, `--key`, `--host-key`, storing the key of the server over a Hyper-V socket and over the network, another key | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Debian 13 and Ubuntu 26.04, generation 2) |
+| Entering a passphrase and confirming the key of the server on the screen with `credential set`, and storing an address with `--address` | Unverified | Automated tests check reading the key, what each answer does, and the order of the addresses |
 
 ## Limitations
 

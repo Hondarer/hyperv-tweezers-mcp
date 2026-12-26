@@ -58,7 +58,7 @@ internal/cli/          シェルからの利用 (tools と call)
 internal/cred/         Windows 資格情報マネージャー
 internal/doclinks/     文書の検査 (テストだけ)
 internal/doctor/       診断 (コマンドとツールで共用する)
-internal/guest/        PowerShell Direct (exec.ps1 と copy.ps1 を埋め込む)
+internal/guest/        ゲストでの実行と転送 (PowerShell Direct と SSH)
 internal/job/          子プロセスをまとめて終了させるジョブ オブジェクト
 internal/keys/         キーの名前の解釈
 internal/policy/       許可の判定
@@ -78,7 +78,11 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 
 2 つの実行ファイルは、標準入出力で 1 行に 1 つの JSON を送り合います。1 つの要求に 1 つの応答を返しますが、時間のかかる処理では、応答の前に `{"id":7,"progress":50}` の形の途中の行を何度か返します。型は `internal/worker/protocol.go` と `worker/Protocol.cs` で一致させます。互換性のない変更をした場合は、`protocol.go` と `worker/Program.cs` の版を両方とも上げます。
 
-ファイルの転送は、`internal/guest/copy.go` が、ホストの Windows PowerShell 5.1 で `copy.ps1` を動かして行います。ファイルは約 1 MB ずつ Base64 にし、標準入出力の 1 行で送ります。1 行ごとに応答を待つため、どちらの側にも大きな待ち行列ができません。
+`internal/guest/guests.go` が、ゲストのカーネルの種類を `tweezers-worker` に尋ね、Windows なら PowerShell Direct、Linux なら SSH に振り分けます。種類による違いは、ここより上の層には出しません。
+
+Windows ゲストとのファイルの転送は、`internal/guest/copy.go` が、ホストの Windows PowerShell 5.1 で `copy.ps1` を動かして行います。ファイルは約 1 MB ずつ Base64 にし、標準入出力の 1 行で送ります。1 行ごとに応答を待つため、どちらの側にも大きな待ち行列ができません。
+
+Linux ゲストには、`internal/guest/ssh.go` が Hyper-V ソケットか TCP でつなぎます。スクリプト、パス、パスワードは、すべて標準入力で渡します。ゲストで動かす決まったコマンドは、`shell.go` (実行) と `shellcopy.go` (転送) にあり、どのログイン シェルでも同じ意味になる形で送ります。
 
 ## 設計上の約束
 
@@ -90,6 +94,8 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 - **昇格したプロセスで転送しない**: ホストのファイルの読み書きに、昇格した権限を使わせないためです。昇格しているかを調べられない場合も断ります。
 - **許可したフォルダーの外に出ない**: 転送では `os.Root` で読み書きし、ISO では、開いたファイルの実際のパスを Windows に尋ねて確かめます。リンクで外へ出ることを防ぐためです。
 - **確かめてから目的の名前にする**: 転送では、受け取る側で一時的な名前に書き、SHA-256 を比べてから名前を変えます。
+- **相手を確かめてからパスワードを送る**: SSH では、Hyper-V ソケットでつながった場合か、登録した鍵をサーバーが示した場合だけ、サインインします。サインインは 1 回の呼び出しで 1 回だけです。締め出しを避けるため、拒否された後に別の経路を試しません。
+- **Linux のスクリプトは別の接続で止める**: SSH のシグナルは、`sudo` で動くスクリプトに届きません。接続を閉じても、スクリプトは止まりません。
 - **許可の値の誤りは診断だけが伝える**: `--allow-vm` の値が見つからないことは、`tweezers_doctor` と `tweezers doctor` だけが返します。ほかのツールと help は、許可していない VM と、存在しない VM を区別しません。
 - **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。利用者が `--hide-disabled-tools` を付けた場合だけ除きます。
 - **50 秒以内に応答する**: 60 秒で応答を諦めるエージェントがあるためです。それより長くかかる場合があるツールは、`internal/tools/operations.go` の `run` で処理を実行し、番号を返して続けます。
@@ -138,11 +144,11 @@ Table: テストの内容
 | `internal/cli` | セッションを通した許可、操作ログ、引数の変換、画像の保存、終了コード、秘密がエラーに出ないこと |
 | `internal/doclinks` | 文書のリンク |
 | `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
-| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、出力の上限。転送の内容の一致、上書き、上限、中止、一時的なファイルの削除。ゲストの代わりに、ホストの別のプロセスで実行する |
+| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、出力の上限。転送の内容の一致、上書き、上限、中止、一時的なファイルの削除。ゲストの代わりに、ホストの別のプロセスで実行する。SSH では、テスト用のサーバーを使い、接続先の順番、サーバーの鍵の確認、サインインの回数、`sudo` での受け渡し、中止を調べる |
 | `internal/policy` | VM の名前と ID の照合、操作を選ぶ許可、フォルダー、スイッチ、上限 |
 | `internal/vmlock` | 同じプロセスと別のプロセスとの順番待ち |
 | `internal/worker` | `tweezers-worker` との通信、途中の行、要求の順番、時間切れ、取り消し、画面の変換 |
-| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し、作成したチェックポイントを特定する処理、画面の比較、構成と DVD ドライブの処理 |
+| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し、ゲストの種類の判定、作成したチェックポイントを特定する処理、画面の比較、構成と DVD ドライブの処理 |
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。
 
@@ -199,7 +205,9 @@ Table: 直接の依存
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | MCP の公式 Go SDK |
 | `github.com/google/jsonschema-go` | 入力の定義と、引数の検査。Go SDK も使っている |
-| `golang.org/x/sys` | Windows API の呼び出し (資格情報、昇格の確認、ファイルのパス) |
+| `github.com/Microsoft/go-winio` | Hyper-V ソケットの接続 |
+| `golang.org/x/crypto` | SSH の接続と秘密鍵の読み込み |
+| `golang.org/x/sys` | Windows API の呼び出し (資格情報、昇格の確認、ファイルのパス、IP アドレスの対応表) |
 | `golang.org/x/term` | パスワードの入力、端末かどうかの判定 |
 | `System.Management` (NuGet) | WMI の呼び出し |
 

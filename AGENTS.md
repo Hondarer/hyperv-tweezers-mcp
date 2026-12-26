@@ -7,7 +7,7 @@ Instructions for coding agents working in this repository. [docs/en/development.
 - `cmd/tweezers`, `internal/`: the MCP server in Go. It holds the tools, the VM allowlist, the permissions and the audit log.
 - `worker/`: `tweezers-worker`, a trimmed single-file .NET 10 executable that calls the Hyper-V WMI provider. It checks no permissions.
 - `internal/session` keeps the tools running for `tweezers call` (`internal/cli`), which agents without MCP use from a shell. The user starts the session and sets the permissions.
-- `internal/guest`: runs `exec.ps1` in the Windows PowerShell 5.1 of the host for PowerShell Direct, one process per call. `internal/cred` keeps the guest accounts.
+- `internal/guest`: runs `exec.ps1` in the Windows PowerShell 5.1 of the host for PowerShell Direct, one process per call, and connects to Linux guests with SSH. `internal/cred` keeps the guest accounts.
 - `internal/tools/help/*.md`: the text of `tweezers_help` and of the MCP resources, one file per topic. When a tool, an option or a limit changes, change it there too.
 - The two executables talk with one JSON message per line. `internal/worker/protocol.go` and `worker/Protocol.cs` must match; raise the protocol version in both `protocol.go` and `Program.cs` when a change is not compatible.
 

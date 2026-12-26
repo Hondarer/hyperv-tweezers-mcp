@@ -29,9 +29,9 @@ func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, er
 	case "list":
 		return &worker.Response{VMs: []worker.VM{{ID: "one", Name: "lab"}, {ID: "two", Name: "LAB"}, {ID: "three", Name: "private VM"}}}, nil
 	case "status":
-		return &worker.Response{Status: &worker.Status{State: "running", Heartbeat: "no_contact"}}, nil
+		return &worker.Response{Status: &worker.Status{State: "running", Heartbeat: "no_contact", Kernel: "linux"}}, nil
 	case "info":
-		return &worker.Response{Info: &worker.Info{Services: []worker.Service{{Name: "heartbeat", Enabled: true}, {Name: "shutdown"}, {Name: "guest_service"}}, Guest: &worker.Guest{ComputerName: "private VM"}}}, nil
+		return &worker.Response{Info: &worker.Info{Services: []worker.Service{{Name: "heartbeat", Enabled: true}, {Name: "shutdown"}, {Name: "key_value"}, {Name: "guest_service"}}, Guest: &worker.Guest{ComputerName: "private VM"}}}, nil
 	case "switches":
 		return &worker.Response{Switches: []worker.Switch{{Name: "lan"}, {Name: "dup"}, {Name: "dup"}}}, nil
 	}
@@ -39,8 +39,12 @@ func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, er
 }
 
 func TestChecks(t *testing.T) {
-	for _, fail := range []string{"", "list", "switches", "status", "info", "accounts"} {
+	for _, fail := range []string{"", "list", "switches", "status", "info", "accounts", "key"} {
 		t.Run("fail "+fail, func(t *testing.T) {
+			serverKey := "ssh-ed25519 AAAA"
+			if fail == "key" {
+				serverKey = ""
+			}
 			f := &fake{fail: fail}
 			lookups := 0
 			c := Config{Worker: f, Policy: policy.Policy{AllowVMs: []string{"Lab", "missing"}, AllowExec: true, Switches: []string{"LAN", "dup", "missing"}},
@@ -49,7 +53,7 @@ func TestChecks(t *testing.T) {
 					if fail == "accounts" {
 						return nil, errors.New("private user")
 					}
-					return []cred.Credential{{VMID: "ONE", User: "private user", VMName: "private VM"}}, nil
+					return []cred.Credential{{VMID: "ONE", User: "private user", VMName: "private VM", SSH: cred.SSH{HostKey: serverKey}}}, nil
 				}}
 			checks := c.Run(t.Context())
 			if strings.Contains(fmt.Sprint(checks), "private") {
@@ -99,6 +103,7 @@ func TestChecks(t *testing.T) {
 			} else {
 				want(first+"service heartbeat", "ok", "enabled")
 				want(first+"service shutdown", "warning", "disabled")
+				want(first+"service key_value", "warning", "cannot tell Windows from Linux")
 				want(first+"service guest_service", "ok", "does not need it")
 			}
 			if fail == "accounts" {
@@ -106,6 +111,13 @@ func TestChecks(t *testing.T) {
 			} else {
 				want(first+"account stored", "ok", "yes")
 				want(`VM "LAB" (two) account stored`, "error", "no")
+			}
+			if fail == "key" {
+				want(first+"SSH server key stored", "warning", "no")
+			} else if fail != "accounts" && fail != "status" {
+				want(first+"SSH server key stored", "ok", "yes")
+			} else if strings.Contains(fmt.Sprint(checks), "SSH") {
+				t.Errorf("a server key of an unknown guest: %v", checks)
 			}
 		})
 	}

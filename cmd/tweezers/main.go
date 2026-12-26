@@ -25,7 +25,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sys/windows"
@@ -134,7 +133,7 @@ func (o *options) addTo(fs *flag.FlagSet) {
 		actions(&o.policy.AllowPower, policy.PowerActions))
 	fs.BoolFunc("allow-checkpoint", "allow listing, creating and applying checkpoints, and deleting those that tweezers created; --allow-checkpoint=list,create allows only these of "+strings.Join(policy.CheckpointActions, ","),
 		actions(&o.policy.AllowCheckpoint, policy.CheckpointActions))
-	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running PowerShell in the VMs with the accounts of \"tweezers credential\"")
+	fs.BoolVar(&o.policy.AllowExec, "allow-exec", false, "allow running scripts in the VMs with the accounts of \"tweezers credential\"")
 	folder := func(name, usage string, list *[]string) {
 		fs.Func(name, usage, func(s string) error {
 			if !policy.IsLocalPath(s) {
@@ -302,8 +301,9 @@ func newServer(o options) (*mcp.Server, func(), error) {
 	}
 	client := worker.NewClient(path)
 	manage := worker.NewClient(path) // started with the first power or checkpoint operation
+	guests := &guest.Guests{Worker: client, Account: guestAccount}
 	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Policy: o.policy, Audit: logger, HideDisabled: o.hide,
-		Exec: execInGuest, Copy: copyInGuest, Ready: guestReady, Elevated: elevatedForCopy(), Accounts: cred.List})
+		Exec: guests.Exec, Copy: guests.Copy, Ready: guests.Ready, Elevated: elevatedForCopy(), Accounts: cred.List})
 	return server, func() {
 		manage.Close()
 		client.Close()
@@ -347,28 +347,4 @@ func guestAccount(vm worker.VM) (cred.Credential, error) {
 		return c, fmt.Errorf("read the stored account: %w", err)
 	}
 	return c, nil
-}
-
-func execInGuest(ctx context.Context, vm worker.VM, script string, timeout time.Duration, started func()) (*guest.Result, error) {
-	c, err := guestAccount(vm)
-	if err != nil {
-		return nil, err
-	}
-	return guest.Run(ctx, c, script, timeout, started)
-}
-
-func guestReady(ctx context.Context, vm worker.VM) (bool, error) {
-	c, err := guestAccount(vm)
-	if err != nil {
-		return false, err
-	}
-	return guest.Ready(ctx, c)
-}
-
-func copyInGuest(ctx context.Context, vm worker.VM, transfer guest.Transfer, watch func(int)) (guest.Copied, error) {
-	c, err := guestAccount(vm)
-	if err != nil {
-		return guest.Copied{}, err
-	}
-	return guest.Copy(ctx, c, transfer, watch)
 }

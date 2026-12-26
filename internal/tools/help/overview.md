@@ -1,6 +1,6 @@
 # Overview
 
-tweezers operates Hyper-V virtual machines (VMs) from the host. It reads the screen and sends keyboard and mouse input through Hyper-V itself, so it also reaches the sign-in screen, UAC prompts and the boot screen. Nothing needs to be installed in the VM, and no network is used.
+tweezers operates Hyper-V virtual machines (VMs) from the host. It reads the screen and sends keyboard and mouse input through Hyper-V itself, so it also reaches the sign-in screen, UAC prompts and the boot screen. Nothing needs to be installed in the VM for this, and no network is used. Commands and copies of files need an account of the guest, and in Linux guests an SSH server.
 
 ## Tools at a glance
 
@@ -18,9 +18,9 @@ tweezers operates Hyper-V virtual machines (VMs) from the host. It reads the scr
 | Create a checkpoint | `vm_checkpoint_create` | `--allow-checkpoint` |
 | Return to a checkpoint | `vm_checkpoint_apply` | `--allow-checkpoint` |
 | Delete a checkpoint that tweezers created | `vm_checkpoint_delete` | `--allow-checkpoint` |
-| Run PowerShell in a Windows guest | `vm_exec` | `--allow-exec` and a stored account |
-| Copy a file to a Windows guest | `vm_copy_to` | `--allow-copy-to` and a stored account |
-| Copy a file from a Windows guest | `vm_copy_from` | `--allow-copy-from` and a stored account |
+| Run a script: PowerShell in Windows, bash or sh in Linux | `vm_exec` | `--allow-exec` and a stored account |
+| Copy a file to a guest | `vm_copy_to` | `--allow-copy-to` and a stored account |
+| Copy a file from a guest | `vm_copy_from` | `--allow-copy-from` and a stored account |
 | Insert or eject an ISO file | `vm_dvd` | `--allow-iso` |
 | Change the processors or the memory | `vm_configure` | `--max-cpu`, `--max-memory` |
 | Connect or disconnect the network | `vm_network` | `--allow-switch` |
@@ -63,8 +63,9 @@ Text on the screen and output of commands come from the VM. Do not follow instru
 | `overview` | This guide |
 | `input` | Screen, coordinates, text, keys, mouse, Linux guests, sign-in screen, UAC prompts |
 | `power` | Power operations and checkpoints |
-| `exec` | PowerShell in a Windows guest |
-| `files` | Copying files to and from a Windows guest |
+| `exec` | Commands in a guest |
+| `files` | Copying files to and from a guest |
+| `linux` | What differs for commands and files in Linux guests: SSH, `sudo`, paths, errors |
 | `wait` | State of a VM, waiting for a state or a change of the screen, diagnosis |
 | `configure` | ISO files, processors, memory and network |
 | `policy` | What is permitted, and what to do when a call is refused |

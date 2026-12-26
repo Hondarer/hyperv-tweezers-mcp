@@ -1,4 +1,5 @@
-// Package guest runs PowerShell in a Windows guest through PowerShell Direct, which needs no network.
+// Package guest runs scripts in guests and copies files: with PowerShell Direct, which needs no network, in Windows and
+// with SSH in Linux.
 package guest
 
 import (
@@ -34,6 +35,7 @@ type Result struct {
 	Stderr    string `json:"stderr,omitempty" jsonschema:"error records and standard error of programs"`
 	Failed    bool   `json:"failed" jsonschema:"the script stopped early, for example with a terminating error"`
 	ExitCode  *int   `json:"exit_code,omitempty" jsonschema:"exit code of exit, or else of the last program that the script ran"`
+	Shell     string `json:"shell,omitempty" jsonschema:"what ran the script: powershell, bash or sh"`
 	Truncated bool   `json:"truncated,omitempty" jsonschema:"the output was cut"`
 }
 

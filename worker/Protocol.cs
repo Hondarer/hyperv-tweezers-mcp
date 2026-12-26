@@ -88,6 +88,8 @@ internal class Status
     /// <summary>RFC 3339 with seconds. Only while the VM runs or is paused.</summary>
     public string? Started { get; set; }
     public long? UptimeSeconds { get; set; }
+    /// <summary>windows, linux or other. Null while it is not known.</summary>
+    public string? Kernel { get; set; }
 }
 
 /// <summary>Describes a VM. Unavailable names the JSON fields that could not be read.</summary>
@@ -132,6 +134,8 @@ internal sealed class NetworkInfo
     /// <summary>Null when the adapter is not connected, even if Hyper-V remembers a switch.</summary>
     public string? SwitchId { get; set; }
     public string? SwitchName { get; set; }
+    /// <summary>12 hexadecimal digits.</summary>
+    public string? Mac { get; set; }
 }
 
 /// <summary>A virtual hard disk or a disk of the host. Its path is not sent.</summary>

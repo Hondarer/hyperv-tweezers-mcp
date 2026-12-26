@@ -28,7 +28,7 @@ tweezers session list
 tweezers session stop [--session NAME]
 tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
 tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [KEY=VALUE ...]
-tweezers credential set [--user NAME] [--password-stdin] VM
+tweezers credential set [--user NAME] [--password-stdin] [--key FILE] [--address HOST] [--host-key FINGERPRINT] VM
 tweezers credential delete VM
 tweezers credential list
 tweezers doctor [options]
@@ -70,7 +70,7 @@ Table: 起動オプション
 | `--allow-input` | 無効 | キーボードとマウスの入力を許可する |
 | `--allow-power` | 無効 | VM の起動と停止を許可する。[操作を選べる](#操作を選ぶ許可) |
 | `--allow-checkpoint` | 無効 | チェックポイントの一覧、作成、適用と、`tweezers` が作ったものの削除を許可する。[操作を選べる](#操作を選ぶ許可) |
-| `--allow-exec` | 無効 | 登録したアカウントでの PowerShell の実行を許可する |
+| `--allow-exec` | 無効 | 登録したアカウントでのスクリプトの実行を許可する |
 | `--allow-copy-to DIR` | なし | ホストのこのフォルダーのファイルを、VM に送ることを許可する。複数回指定できる |
 | `--allow-copy-from DIR` | なし | VM のファイルを、ホストのこのフォルダーに受け取ることを許可する。複数回指定できる |
 | `--copy-limit SIZE` | `1GB` | 転送できるファイルの大きさの上限。これだけでは何も許可しない |
@@ -206,9 +206,9 @@ Table: credential の操作
 
 | 操作 | 内容 |
 | --- | --- |
-| `credential set VM` | アカウントを登録する。登録済みなら置き換える。ユーザー名とパスワードは画面で尋ねる |
+| `credential set VM` | アカウントを登録する。登録済みなら置き換える。ユーザー名とパスワードは画面で尋ねる。Linux の VM では、稼働中に実行すると、SSH のサーバーの鍵も保存する |
 | `credential delete VM` | アカウントを削除する。VM がすでになくても、登録した VM の名前か ID で削除できる |
-| `credential list` | 登録した VM の ID、名前、ユーザー名を表示する。パスワードは表示しない |
+| `credential list` | 登録した VM の ID、名前、ユーザー名、サインインの方法 (`password` か `key`)、登録した接続先を表示する。パスワードと鍵は表示しない |
 
 `VM` には、VM の名前か ID を指定します。照合の規則は [--allow-vm](#オプション) と同じです。
 
@@ -218,8 +218,29 @@ Table: credential set のオプション
 | --- | --- |
 | `--user NAME` | ゲストでのユーザー名 |
 | `--password-stdin` | パスワードを標準入力の 1 行目から読む。`--user` も必要 |
+| `--key FILE` | Linux だけ。サインインに使う秘密鍵のファイル (OpenSSH か PEM の形式)。パスワードは `sudo` だけに使い、省ける |
+| `--address HOST` | Linux だけ。SSH の接続先の IP アドレスかホスト名。自動で見つからない場合に指定する |
+| `--host-key FINGERPRINT` | Linux だけ。サーバーの鍵の要約 (`SHA256:` で始まる)。画面で確かめる代わりに指定する |
 
-オプションは VM の前に書きます。パスワードを引数で渡す方法はありません。コマンド ラインは、ほかのプログラムから見えるためです。
+オプションは VM の前に書きます。パスワードを引数で渡す方法はありません。コマンド ラインは、ほかのプログラムから見えるためです。登録し直すと、鍵と接続先も含めて、すべて置き換えます。
+
+パスフレーズ付きの秘密鍵では、パスフレーズを画面で尋ね、解いた鍵を保存します。元のファイルは変えません。鍵の種類は、Ed25519、ECDSA、RSA です。
+
+#### Linux の VM のサーバーの鍵
+
+`credential set` は、Linux の VM が稼働中なら、SSH のサーバーにつないで鍵を受け取ります。サインインは試しません。
+
+Table: サーバーの鍵の扱い
+
+| 状況 | 動作 |
+| --- | --- |
+| [Hyper-V ソケット](operations.md#hyper-v-ソケットの設定) でつながる | 相手が必ずその VM なので、確かめずに保存する |
+| ネットワークでだけつながる | 鍵の要約を表示し、`y` と答えたら保存する |
+| `--host-key` を指定した | 要約が一致したら保存し、違えば何も保存せずにエラーにする |
+| ネットワークでだけつながり、質問に答えられない (`--password-stdin` など) | 要約を示し、何も保存せずにエラーにする |
+| VM が停止中か、つながらない | 鍵なしでアカウントを保存し、登録し直すように案内する。`--key`、`--address`、`--host-key` を指定した場合、停止中はエラーにする。`--host-key` を指定した場合は、つながらないときもエラーにする |
+
+鍵がなければ、`tweezers` は Hyper-V ソケットだけで接続します。
 
 ### doctor
 
@@ -232,12 +253,12 @@ Table: 調べる内容
 | 実行ファイル | 版と、`tweezers-worker.exe` との通信の版の一致 |
 | 権限 | 昇格しているか、Hyper-V に接続できるか |
 | `--allow-vm`、`--allow-switch` | 見つからない値と、同じ名前のものが複数ある値 |
-| 許可した VM | 状態、ハートビート、統合サービス、アカウントの登録の有無 |
+| 許可した VM | 状態、ハートビート、統合サービス、アカウントの登録の有無。登録のある Linux の VM では、サーバーの鍵の登録の有無 |
 | 許可したフォルダー | 存在するか |
 | 操作ログ | 書き込めるか。ファイルがなければ、作らずに、フォルダーがあるかだけを調べる |
 
 ```text
-ok      worker: protocol 6
+ok      worker: protocol 7
 ok      Hyper-V: connected
 error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
 ```
@@ -259,7 +280,7 @@ Table: MCP サーバーの仕様
 | 通信方式 | 標準入出力。標準出力には MCP のメッセージだけを書き、診断は標準エラーに書く |
 | サーバー名 | `tweezers` |
 | ツール | 22 個。許可の有無にかかわらず、すべて一覧に載る。`--hide-disabled-tools` を付けると、許可したものだけが載る |
-| リソース | `tweezers://help/<topic>` の 10 個 (`text/markdown`) |
+| リソース | `tweezers://help/<topic>` の 11 個 (`text/markdown`) |
 | 終了 | 標準入力が閉じると終了する。`tweezers` が起動したプロセスも終了する |
 
 ### エージェントへの案内
@@ -288,7 +309,9 @@ Table: tweezers が起動するプロセス
 | プロセス | 用途 |
 | --- | --- |
 | `tweezers-worker.exe` | Hyper-V の操作。画面と入力用、電源、チェックポイント、構成用に 1 つずつ、最初に必要になったときに起動する |
-| `powershell.exe` | `vm_exec`、ファイルの転送、`vm_wait` の `powershell`。呼び出しごと (`vm_wait` では確認ごと) に 1 つ起動する |
+| `powershell.exe` | Windows ゲストの `vm_exec`、ファイルの転送、`vm_wait` の `exec`。呼び出しごと (`vm_wait` では確認ごと) に 1 つ起動する |
+
+Linux ゲストには、`tweezers.exe` が SSH で直接つなぎます。接続は、呼び出しごと (`vm_wait` では確認ごと) に開いて閉じます。
 
 チェックポイントの一覧と VM の情報は、ほかの操作の終わりを待たないように、画面と入力用のプロセスで読みます。
 
@@ -328,7 +351,7 @@ Table: detail の内容
 | `vm_dvd` | 操作、ドライブの ID、接続する ISO のパス |
 | `vm_configure` | 変える前と後の、仮想プロセッサの数とメモリの値 |
 | `vm_network` | アダプターの ID と、変える前と後の仮想スイッチの ID |
-| `vm_exec` | スクリプトのバイト数 |
+| `vm_exec` | スクリプトのバイト数。`sudo` を指定した場合は `sudo` |
 | `vm_copy_to`、`vm_copy_from` | ホストとゲストのパス、置き換えの指定。終わると、大きさを加えた行をもう 1 行書く |
 | `vm_operation_status`、`vm_operation_cancel` | 調べるか中止する処理の番号。番号が見つからない場合は `unknown operation` |
 | 引数が入力の定義に合わない呼び出し (すべてのツール) | `invalid arguments` |
@@ -360,7 +383,9 @@ Table: 検証済みの範囲
 | エージェントへの登録 | 検証済 | [利用ガイド](user-guide.md#検証済みの範囲) を参照 |
 | `session`、`tools`、`call` | 検証済 | [MCP を登録できないエージェントからの利用](cli-without-mcp.md#検証済みの範囲) を参照 |
 | ツールによる VM の操作 | 検証済 | [ツール リファレンス](tools.md#検証済みの範囲) を参照 |
-| `doctor` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows ゲスト、第 2 世代) |
+| `doctor` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows と Linux のゲスト、第 2 世代) |
+| Linux の VM での `credential`: `--password-stdin`、`--key`、`--host-key`、Hyper-V ソケットとネットワークでのサーバーの鍵の登録、鍵の不一致 | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Debian 13、Ubuntu 26.04、第 2 世代) |
+| `credential set` の画面でのパスフレーズの入力と、サーバーの鍵の確認の質問、`--address` での接続先の登録 | 未検証 | 鍵の読み込み、答えによる動作の違い、接続先の順番は自動テストで確認 |
 
 ## 制限
 

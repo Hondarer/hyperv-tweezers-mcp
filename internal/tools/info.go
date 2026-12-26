@@ -22,7 +22,7 @@ func (d Deps) addView(s *server) {
 		Name:        "vm_wait",
 		Description: "Wait for a VM state. A timeout returns reached=false. For restarted, pass started from vm_power restart or vm_info as since.",
 		Annotations: read,
-	}, d.waitVM, oneOf("until", []string{"running", "off", "heartbeat", "restarted", "screen", "powershell"}), between("timeout_seconds", 1, 50))
+	}, d.waitVM, oneOf("until", []string{"running", "off", "heartbeat", "restarted", "screen", "exec"}), between("timeout_seconds", 1, 50))
 }
 
 type infoIn struct {
@@ -76,10 +76,11 @@ type dvdOut struct {
 }
 
 type guestOut struct {
-	OSName       string   `json:"os_name"`
-	OSVersion    string   `json:"os_version"`
-	ComputerName string   `json:"computer_name"`
-	Addresses    []string `json:"addresses"`
+	Kernel       string   `json:"kernel,omitempty" jsonschema:"windows, linux or other"`
+	OSName       string   `json:"os_name,omitempty"`
+	OSVersion    string   `json:"os_version,omitempty"`
+	ComputerName string   `json:"computer_name,omitempty"`
+	Addresses    []string `json:"addresses,omitempty"`
 }
 
 func (d Deps) readInfo(ctx context.Context, vm worker.VM, need ...string) (*worker.Info, error) {
@@ -131,7 +132,9 @@ func (d Deps) info(ctx context.Context, _ *mcp.CallToolRequest, in infoIn) (*mcp
 		out.DVDs = append(out.DVDs, dvd)
 	}
 	if i.Guest != nil {
-		out.Guest = (*guestOut)(i.Guest)
+		out.Guest = &guestOut{i.Kernel, i.Guest.OSName, i.Guest.OSVersion, i.Guest.ComputerName, i.Guest.Addresses}
+	} else if i.Kernel != "" {
+		out.Guest = &guestOut{Kernel: i.Kernel}
 	}
 	for _, name := range i.Unavailable {
 		switch name {
@@ -168,6 +171,9 @@ func (d Deps) info(ctx context.Context, _ *mcp.CallToolRequest, in infoIn) (*mcp
 		case "checkpoints":
 			out.Checkpoints = nil
 		case "guest", "reported_by_guest":
+			if i.Kernel != "" {
+				continue // Hyper-V knows the kernel without a service in the guest
+			}
 			name = "reported_by_guest"
 			out.Guest = nil
 		}

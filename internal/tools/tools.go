@@ -49,7 +49,7 @@ type Deps struct {
 	// Manage runs power and checkpoint operations. It is separate from Worker, which runs one operation at a
 	// time, so that the screen can be watched while a VM starts.
 	Manage Caller
-	// Exec runs PowerShell in the guest.
+	// Exec runs a script in the guest.
 	Exec ExecFunc
 	// Copies are refused before VM lookup when the host process is elevated.
 	Copy     CopyFunc

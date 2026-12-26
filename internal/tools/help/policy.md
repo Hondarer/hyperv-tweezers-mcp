@@ -10,7 +10,7 @@ The user decides with the options of tweezers what an agent can do. The settings
 | `--allow-power=start,shutdown` | Only these actions of `start`, `shutdown`, `restart`, `turn_off`, `save`, `pause` and `resume` |
 | `--allow-checkpoint` | `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
 | `--allow-checkpoint=list,create` | Only these tools of `list`, `create`, `apply` and `delete` |
-| `--allow-exec` | `vm_exec`, with the account that the user stored for the VM |
+| `--allow-exec` | `vm_exec`, with the account that the user stored for the VM; in Linux also as root, if that account may use `sudo` |
 | `--allow-copy-to DIR` | `vm_copy_to`, for files in this folder of the host |
 | `--allow-copy-from DIR` | `vm_copy_from`, into this folder of the host |
 | `--copy-limit SIZE` | Nothing by itself: the largest file that can be copied |
@@ -30,6 +30,7 @@ The user decides with the options of tweezers what an agent can do. The settings
 | `... VMs are named "..."` | Use the ID from `vm_list`. |
 | `this checkpoint does not have the mark of tweezers ...` | Ask the user to delete it in Hyper-V Manager. |
 | `no account is stored for this VM; ...` | Ask the user to store one (topic `exec`). |
+| An error about the SSH server, its key or `sudo` | See topic `linux`. |
 | `... must be ...`, `... is required`, `unknown argument; ...` | Nothing was done. Correct the argument. The error does not repeat the value. |
 | `file transfer is disabled when elevated; ...` | Ask the user to run tweezers without elevation, as a member of Hyper-V Administrators. |
 | `the VM is paused; ...` | Resume it with `vm_power`, if the task allows it. |

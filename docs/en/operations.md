@@ -58,7 +58,7 @@ Table: Purposes and permissions
 | Leave turning off and restarting to it too | `--allow-power` | Turning off loses unsaved data. Saving, pausing and resuming are permitted too |
 | Have states kept to return to | `--allow-checkpoint=list,create` | Checkpoints accumulate and use disk space. You apply and delete them |
 | Have something tried and undone | `--allow-checkpoint` and `--allow-power` | Applying loses the current state of the VM |
-| Have commands run | `--allow-exec` | Scripts can run with the rights of the stored account |
+| Have commands run | `--allow-exec` | Scripts can run with the rights of the stored account. In Linux also as administrator, if the account may use `sudo` |
 | Have files copied to the VM | `--allow-copy-to DIR` | Every place that the stored account can write can be written |
 | Have result files brought back | `--allow-copy-from DIR` | Files that were created in the VM are placed on the host |
 | Have something installed from an ISO | `--allow-iso DIR` | Programs in the ISO can run in the VM |
@@ -93,7 +93,7 @@ For an agent that cannot register an MCP server, the user [starts a session](cli
 
 ## Guest accounts
 
-`vm_exec`, copies of files and `powershell` of `vm_wait` sign in to the guest with the account stored with `tweezers credential set`. The account is kept in the Windows Credential Manager of the user who runs the command.
+`vm_exec`, copies of files and `exec` of `vm_wait` sign in to the guest with the account stored with `tweezers credential set`. The account is kept in the Windows Credential Manager of the user who runs the command.
 
 > [!WARNING]
 > Programs that run as the same user on the host can read the stored accounts. Use accounts that are valid only in the test VM. Do not store domain accounts or passwords that you use elsewhere.
@@ -102,6 +102,42 @@ For an agent that cannot register an MCP server, the user [starts a session](cli
 - An account belongs to the ID of the VM. Store it again after recreating the VM.
 - Look for accounts that are no longer used with `tweezers credential list`, and delete them with `tweezers credential delete`.
 - After changing the password in the guest, run `tweezers credential set` again.
+
+### Accounts of Linux guests
+
+- **Limit administrator rights**: with an account that may use `sudo`, the agent can run scripts as administrator. If that is not needed, store an account that may not use `sudo`.
+- **Use a private key of its own**: a private key with a passphrase is stored decrypted. Create and store a key for this VM only, not one that you also use for other servers.
+- **Check the key of the server**: over the network, the key of the server is the only thing that identifies the guest. Compare the fingerprint with the one on the screen of the VM before you store it. No password is sent to a server with another key.
+- **Look into errors about another key**: if you did not install Linux again, another computer may use the same IP address.
+
+### Setting up a Hyper-V socket
+
+With Hyper-V sockets, the host and a VM communicate without a network. If the SSH server of a Linux guest listens there, neither an IP address nor a firewall rule is needed. The other end is always that VM, so its key need not be checked either. `tweezers` tries the Hyper-V socket first, and the network if that does not connect.
+
+In a Linux guest with systemd, create this file.
+
+```ini
+[Socket]
+ListenStream=vsock::22
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
+```
+
+CodeBlock: `/etc/systemd/system/sshd.socket` in the guest
+
+Then run the following in the guest. The settings for SSH over the network do not change.
+
+```shell
+sudo systemctl daemon-reload
+sudo systemctl enable --now sshd.socket
+```
+
+CodeBlock: Starting to listen on the Hyper-V socket
+
+> [!NOTE]
+> If there is an `sshd.socket` in `systemd/system` of `/etc` or `/usr/lib` already, use another name, such as `sshd-vsock.socket`. That also needs an `sshd-vsock@.service`, a copy of `sshd@.service`.
 
 ## Approval in the agent
 
@@ -178,7 +214,10 @@ Table: Verified scope
 | Not keeping text, scripts and copied contents in the audit log, and not doing what cannot be recorded | Verified | Automated tests |
 | Refusing files outside the permitted folders and links that lead outside, for copies and ISO files | Verified | Automated tests |
 | Refusing virtual switches that are not permitted, and processors and memory above the limits | Verified | Automated tests |
-| Storing, reading and deleting accounts | Verified | Automated tests that use Windows Credential Manager |
+| Storing, reading and deleting accounts, private keys and server keys | Verified | Automated tests that use Windows Credential Manager |
+| Sending no password over the network to a server with another key or without a stored one | Verified | Automated tests (SSH server for tests) |
+| Setup of the Hyper-V socket in Linux guests, also after a restart | Verified | Real machine (Windows 11 host, not elevated; Debian 13 and Ubuntu 26.04, generation 2) |
+| Setup with a name other than `sshd.socket` | Unverified | None |
 
 ## Limitations
 

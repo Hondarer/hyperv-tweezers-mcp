@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-26 21:33:12 JST
+最終更新日時: 2026-12-27 08:01:47 JST
 最終更新エージェント: claude code / セッション ID: df56df41-802d-4112-bb30-6d51568a626b
 稼働 OS: Windows
 上流文書: `261226-advisory-adoption-overview.md`、`261226-advisory-adoption-discussion.md` (削除あり)
@@ -17,7 +17,7 @@
 | 決定 ID | 題名 | 最終更新日 | 源泉 |
 | --- | --- | --- | --- |
 | [LADR-001](#ladr-001-案件の目的と進め方) | 案件の目的と進め方 | 2026-12-26 | 対話での指示 |
-| [LADR-002](#ladr-002-段階の分け方と実機での確認) | 段階の分け方と実機での確認 | 2026-12-26 | [Q-001](261226-advisory-adoption-discussion.md#q-001-実装の進め方)、[Q-003](261226-advisory-adoption-discussion.md#q-003-実機の確認に使う-vm)、[Q-004](261226-advisory-adoption-discussion.md#q-004-最終仕様の前の実機調査)、[Q-044](261226-advisory-adoption-discussion.md#q-044-段階の構成) |
+| [LADR-002](#ladr-002-段階の分け方と実機での確認) | 段階の分け方と実機での確認 | 2026-12-26 | [Q-001](261226-advisory-adoption-discussion.md#q-001-実装の進め方)、[Q-003](261226-advisory-adoption-discussion.md#q-003-実機の確認に使う-vm)、[Q-004](261226-advisory-adoption-discussion.md#q-004-最終仕様の前の実機調査)、[Q-044](261226-advisory-adoption-discussion.md#q-044-段階の構成)、[Q-061](261226-advisory-adoption-discussion.md#q-061-linux-の-vm-の作り方)、[Q-062](261226-advisory-adoption-discussion.md#q-062-インストールする-linux)、[Q-063](261226-advisory-adoption-discussion.md#q-063-linux-の-vm-のネットワーク)、[Q-064](261226-advisory-adoption-discussion.md#q-064-linux-の-vm-のパスワード)、[Q-065](261226-advisory-adoption-discussion.md#q-065-linux-の-vm-の片付け) |
 | [LADR-003](#ladr-003-互換性の扱い) | 互換性の扱い | 2026-12-26 | [Q-002](261226-advisory-adoption-discussion.md#q-002-互換性のない変更の扱い) |
 | [LADR-004](#ladr-004-許可した-vm-の照合) | 許可した VM の照合 | 2026-12-26 | [Q-005](261226-advisory-adoption-discussion.md#q-005-vm-の-id-と名前の照合) |
 | [LADR-005](#ladr-005-ワーカーへの要求の順序と進捗) | ワーカーへの要求の順序と進捗 | 2026-12-26 | [Q-006](261226-advisory-adoption-discussion.md#q-006-ワーカーへの要求の直列化)、[Q-036](261226-advisory-adoption-discussion.md#q-036-進捗通知) |
@@ -25,17 +25,18 @@
 | [LADR-007](#ladr-007-入力と画面取得の排他) | 入力と画面取得の排他 | 2026-12-26 | [Q-008](261226-advisory-adoption-discussion.md#q-008-入力から画面取得までの排他) |
 | [LADR-008](#ladr-008-操作ログの失敗と呼び出しの番号) | 操作ログの失敗と呼び出しの番号 | 2026-12-26 | [Q-009](261226-advisory-adoption-discussion.md#q-009-操作ログへの失敗の記録) |
 | [LADR-009](#ladr-009-vm_exec-の出力と待ち時間) | vm_exec の出力と待ち時間 | 2026-12-26 | [Q-010](261226-advisory-adoption-discussion.md#q-010-vm_exec-の出力の上限)、[Q-011](261226-advisory-adoption-discussion.md#q-011-待ち時間の-0-の扱い) |
-| [LADR-010](#ladr-010-ファイル転送) | ファイル転送 | 2026-12-26 | [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向)、[Q-015](261226-advisory-adoption-discussion.md#q-015-ファイル転送の方式)、[Q-016](261226-advisory-adoption-discussion.md#q-016-昇格時のファイル転送)、[Q-053](261226-advisory-adoption-discussion.md#q-053-ホストのファイルの指定方法)、[Q-054](261226-advisory-adoption-discussion.md#q-054-ファイル転送の単位)、[Q-055](261226-advisory-adoption-discussion.md#q-055-ファイル転送の大きさの上限) |
-| [LADR-011](#ladr-011-vm-の情報と状態の待機) | VM の情報と状態の待機 | 2026-12-26 | [Q-017](261226-advisory-adoption-discussion.md#q-017-vm-の詳細情報)、[Q-018](261226-advisory-adoption-discussion.md#q-018-状態の待機) |
+| [LADR-010](#ladr-010-ファイル転送) | ファイル転送 | 2026-12-27 | [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向)、[Q-015](261226-advisory-adoption-discussion.md#q-015-ファイル転送の方式)、[Q-016](261226-advisory-adoption-discussion.md#q-016-昇格時のファイル転送)、[Q-053](261226-advisory-adoption-discussion.md#q-053-ホストのファイルの指定方法)、[Q-054](261226-advisory-adoption-discussion.md#q-054-ファイル転送の単位)、[Q-055](261226-advisory-adoption-discussion.md#q-055-ファイル転送の大きさの上限)、[Q-072](261226-advisory-adoption-discussion.md#q-072-linux-とのファイルの転送) |
+| [LADR-011](#ladr-011-vm-の情報と状態の待機) | VM の情報と状態の待機 | 2026-12-27 | [Q-017](261226-advisory-adoption-discussion.md#q-017-vm-の詳細情報)、[Q-018](261226-advisory-adoption-discussion.md#q-018-状態の待機)、[Q-073](261226-advisory-adoption-discussion.md#q-073-コマンド実行の準備の待機) |
 | [LADR-012](#ladr-012-許可の書き方) | 許可の書き方 | 2026-12-26 | [Q-019](261226-advisory-adoption-discussion.md#q-019-許可の細分化) |
 | [LADR-013](#ladr-013-画面の待機と領域ドラッグ) | 画面の待機と領域、ドラッグ | 2026-12-26 | [Q-020](261226-advisory-adoption-discussion.md#q-020-画面の変化の待機)、[Q-021](261226-advisory-adoption-discussion.md#q-021-マウスのドラッグ)、[Q-029](261226-advisory-adoption-discussion.md#q-029-画面の部分取得と縮小) |
 | [LADR-014](#ladr-014-iso電源構成ネットワーク) | ISO、電源、構成、ネットワーク | 2026-12-26 | [Q-022](261226-advisory-adoption-discussion.md#q-022-iso-の接続)、[Q-023](261226-advisory-adoption-discussion.md#q-023-電源操作の追加)、[Q-025](261226-advisory-adoption-discussion.md#q-025-cpu-とメモリの変更)、[Q-026](261226-advisory-adoption-discussion.md#q-026-ネットワークの接続と切断)、[Q-056](261226-advisory-adoption-discussion.md#q-056-接続済みの-iso-の扱い)、[Q-057](261226-advisory-adoption-discussion.md#q-057-dvd-ドライブがない-vm)、[Q-058](261226-advisory-adoption-discussion.md#q-058-cpu-とメモリを元に戻す方法)、[Q-059](261226-advisory-adoption-discussion.md#q-059-動的メモリの-vm-のメモリの変更)、[Q-060](261226-advisory-adoption-discussion.md#q-060-許可していないスイッチからの切断) |
 | [LADR-015](#ladr-015-長い処理の照会) | 長い処理の照会 | 2026-12-26 | [Q-024](261226-advisory-adoption-discussion.md#q-024-長い処理の状態の照会)、[Q-047](261226-advisory-adoption-discussion.md#q-047-長い処理の返し方)、[Q-051](261226-advisory-adoption-discussion.md#q-051-シェルでの長い処理の待ち方)、[Q-052](261226-advisory-adoption-discussion.md#q-052-番号を返した後の-vm_exec-の中止) |
-| [LADR-016](#ladr-016-linux-ゲストでのコマンド実行) | Linux ゲストでのコマンド実行 | 2026-12-26 | [Q-030](261226-advisory-adoption-discussion.md#q-030-linux-ゲストでのコマンド実行)、[Q-049](261226-advisory-adoption-discussion.md#q-049-linux-ゲストへの-ssh-の経路) |
+| [LADR-016](#ladr-016-linux-ゲストでのコマンド実行) | Linux ゲストでのコマンド実行 | 2026-12-27 | [Q-030](261226-advisory-adoption-discussion.md#q-030-linux-ゲストでのコマンド実行)、[Q-049](261226-advisory-adoption-discussion.md#q-049-linux-ゲストへの-ssh-の経路)、[Q-066](261226-advisory-adoption-discussion.md#q-066-ssh-の認証)、[Q-067](261226-advisory-adoption-discussion.md#q-067-ssh-の接続先の確認)、[Q-068](261226-advisory-adoption-discussion.md#q-068-hyper-v-ソケットの準備)、[Q-069](261226-advisory-adoption-discussion.md#q-069-linux-でのコマンド実行のツール)、[Q-070](261226-advisory-adoption-discussion.md#q-070-linux-で使うシェル)、[Q-071](261226-advisory-adoption-discussion.md#q-071-linux-での管理者の操作)、[Q-075](261226-advisory-adoption-discussion.md#q-075-ゲストの-ip-アドレスの調べ方) |
 | [LADR-017](#ladr-017-入力スキーマ結果ツールの一覧注釈) | 入力スキーマ、結果、ツールの一覧、注釈 | 2026-12-26 | [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約)、[Q-033](261226-advisory-adoption-discussion.md#q-033-構造化した結果)、[Q-034](261226-advisory-adoption-discussion.md#q-034-使えないツールの非表示)、[Q-035](261226-advisory-adoption-discussion.md#q-035-openworldhint-の見直し)、[Q-050](261226-advisory-adoption-discussion.md#q-050-画像を返すツールの-json-の置き場所) |
 | [LADR-018](#ladr-018-vm-の作成) | VM の作成 | 2026-12-26 | [Q-038](261226-advisory-adoption-discussion.md#q-038-vm-の作成と削除の範囲)、[Q-039](261226-advisory-adoption-discussion.md#q-039-作成した-vm-の所有の記録)、[Q-040](261226-advisory-adoption-discussion.md#q-040-作成した-vm-に許す操作)、[Q-042](261226-advisory-adoption-discussion.md#q-042-作成した-vm-のゲストのアカウント)、[Q-041](261226-advisory-adoption-discussion.md#q-041-作成した-vm-のディスクの削除)、[Q-045](261226-advisory-adoption-discussion.md#q-045-昇格時の-vm-の作成と削除)、[Q-046](261226-advisory-adoption-discussion.md#q-046-作成した-vm-の片付けの時点) |
 | [LADR-019](#ladr-019-対象外とする機能) | 対象外とする機能 | 2026-12-26 | [Q-027](261226-advisory-adoption-discussion.md#q-027-vm-の複製)、[Q-028](261226-advisory-adoption-discussion.md#q-028-vm-のエクスポートとインポート)、[Q-031](261226-advisory-adoption-discussion.md#q-031-リモート-ホストの管理)、[Q-043](261226-advisory-adoption-discussion.md#q-043-一次報告が保留とした機能) |
 | [LADR-020](#ladr-020-診断) | 診断 | 2026-12-26 | [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド)、[Q-048](261226-advisory-adoption-discussion.md#q-048-mcp-の診断ツールが返す範囲) |
+| [LADR-021](#ladr-021-linux-への文字の入力) | Linux への文字の入力 | 2026-12-27 | [Q-074](261226-advisory-adoption-discussion.md#q-074-ubuntu-での文字の入力の不具合) |
 
 ## LADR-001 案件の目的と進め方
 
@@ -79,7 +80,9 @@
 ### 決定
 
 - 1 つの案件で全段階を扱い、段階ごとに最終仕様の承認とリリースを行います。
-- Windows と Linux の VM を 1 台ずつ使います。名前は記録に書きません。
+- Windows の VM は、利用者が指定した 1 台を使います。名前は記録に書きません。
+- Linux の VM は、Debian 13 と Ubuntu Server 26.04 の 2 台を 0 から作ります。空の VM を PowerShell で作り、インストールは `tweezers` で行います。Default Switch につなぎます。
+- Linux の VM のパスワードは、その VM だけで使う乱数とします。段階 4 の成果物の承認の後に、VM、ディスク、ISO を削除します。
 - 採用した項目に関係する事実だけを、最終仕様の前に実機で調べます。
 - 信頼性、共通の土台、VM の操作、Linux、VM の作成と削除の 5 段階で進めます。
 
@@ -91,6 +94,11 @@
 | 2026-12-26 17:48 | [Q-003](261226-advisory-adoption-discussion.md#q-003-実機の確認に使う-vm) | B: A に加えて、Linux の VM も 1 台指定する | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-004](261226-advisory-adoption-discussion.md#q-004-最終仕様の前の実機調査) | A: 採用した項目に関係する事実だけを、最終仕様の前に調べる | なし | 新規に決定 |
 | 2026-12-26 18:15 | [Q-044](261226-advisory-adoption-discussion.md#q-044-段階の構成) | A: 上の表の 5 段階で進める | なし | 決定を補足 |
+| 2026-12-26 23:00 | [Q-061](261226-advisory-adoption-discussion.md#q-061-linux-の-vm-の作り方) | A: エージェントが、上の構成の空の VM を PowerShell で作り、インストールは `tweezers` で行う。段階の順序は変えない | なし | 決定を補足 |
+| 2026-12-26 23:00 | [Q-062](261226-advisory-adoption-discussion.md#q-062-インストールする-linux) | C: 両方 (VM を 2 台作る) | なし | 決定を補足 |
+| 2026-12-26 23:00 | [Q-063](261226-advisory-adoption-discussion.md#q-063-linux-の-vm-のネットワーク) | A: Default Switch | なし | 決定を補足 |
+| 2026-12-26 23:00 | [Q-064](261226-advisory-adoption-discussion.md#q-064-linux-の-vm-のパスワード) | A: エージェントのスクリプトが、この VM だけの乱数のパスワードを作って入力する | なし | 決定を補足 |
+| 2026-12-26 23:00 | [Q-065](261226-advisory-adoption-discussion.md#q-065-linux-の-vm-の片付け) | A: 段階 4 の成果物の承認の後に、構成、ディスク、ISO をすべて削除する | なし | 決定を補足 |
 
 ## LADR-003 互換性の扱い
 
@@ -272,7 +280,7 @@
 ## LADR-010 ファイル転送
 
 決定者: Tetsuo Honda  
-最終更新日: 2026-12-26
+最終更新日: 2026-12-27
 
 ### 背景と課題
 
@@ -291,6 +299,7 @@
 - ホストのファイルは、許可したフォルダーの中の絶対パスで指定します。フォルダーのパスは `permitted` で伝えます。
 - 1 回に転送するのは、ファイル 1 つだけです。
 - 大きさの上限は、既定を 1 GB とし、起動オプションで変えられるようにします。
+- Linux ゲストにも、同じツールと許可で対応します。内容は SSH で流します。
 
 ### 経緯
 
@@ -302,11 +311,12 @@
 | 2026-12-26 20:48 | [Q-053](261226-advisory-adoption-discussion.md#q-053-ホストのファイルの指定方法) | A: ホストの絶対パスで指定する。許可したフォルダーのパスを `permitted` で伝える | なし | 決定を補足 |
 | 2026-12-26 20:48 | [Q-054](261226-advisory-adoption-discussion.md#q-054-ファイル転送の単位) | A: ファイル 1 つだけ。フォルダーは zip にまとめて送るように案内する | なし | 決定を補足 |
 | 2026-12-26 20:48 | [Q-055](261226-advisory-adoption-discussion.md#q-055-ファイル転送の大きさの上限) | B: 既定を 1 GB とし、起動オプションで変えられるようにする | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-072](261226-advisory-adoption-discussion.md#q-072-linux-とのファイルの転送) | A: 段階 4 で、両方のツールを Linux に対応させる | なし | 決定を補足 |
 
 ## LADR-011 VM の情報と状態の待機
 
 決定者: Tetsuo Honda  
-最終更新日: 2026-12-26
+最終更新日: 2026-12-27
 
 ### 背景と課題
 
@@ -321,6 +331,7 @@
 
 - `vm_info` で、一次報告のすべての項目を返します。ホストのパスは返しません。
 - `vm_wait` を実装します。1 回の待機は既定で 50 秒までとし、届かなければ、もう一度呼ばせます。
+- `vm_exec` が使えるまで待つ値の名前は、`exec` とします。Windows と Linux の両方に使います。
 
 ### 経緯
 
@@ -328,6 +339,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-26 17:48 | [Q-017](261226-advisory-adoption-discussion.md#q-017-vm-の詳細情報) | B: 一次報告のすべての項目を返す | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-018](261226-advisory-adoption-discussion.md#q-018-状態の待機) | A: 実装する。1 回の待機は既定で 50 秒までとし、届かなければ「まだ」と返して、もう一度呼ばせる | なし | 新規に決定 |
+| 2026-12-27 07:56 | [Q-073](261226-advisory-adoption-discussion.md#q-073-コマンド実行の準備の待機) | A: `powershell` を `exec` に変え、両方のゲストに使う | なし | 決定を補足 |
 
 ## LADR-012 許可の書き方
 
@@ -451,7 +463,7 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 ## LADR-016 Linux ゲストでのコマンド実行
 
 決定者: Tetsuo Honda  
-最終更新日: 2026-12-26
+最終更新日: 2026-12-27
 
 ### 背景と課題
 
@@ -460,12 +472,22 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 ### 得られた事実
 
 - PowerShell Direct は、Windows ゲストのための機能です。
-- [systemd の機能](https://www.freedesktop.org/software/systemd/man/latest/systemd-ssh-generator.html) は、VM の中の SSH を AF_VSOCK のポート 22 につなぎます。Hyper-V で動くかは書かれていません。
+- Hyper-V ソケットでの SSH は、Debian 13 と Ubuntu 26.04 で使えました。ホストの昇格とレジストリへの登録は要りません。[systemd の自動の待ち受け](https://www.freedesktop.org/software/systemd/man/latest/systemd-ssh-generator.html) は Hyper-V では始まらず、ゲストに設定のファイルが 1 つ必要です。
+- 資格情報マネージャーの 1 件の上限は 2560 バイトです。RSA 4096 ビットの鍵も、中身だけなら保存できます。
+- 2 台とも、再起動のたびに IP アドレスが変わりました。Ubuntu は IP アドレスを Hyper-V に伝えませんが、ホストの対応表で見つかりました。
+- パスワードを尋ねない `sudo` に、パスワードとスクリプトを続けて渡すと、パスワードがエラー出力に出ます。目印の行まで読み飛ばすと防げます。
+- SSH のシグナルの要求は、`sudo` で動くスクリプトに届きません。別の接続から `sudo` でプロセス グループを止めると、2 台とも子のプログラムまで止まりました。
+- 統合サービスの「キー値ペア交換」が無効だと、Hyper-V はカーネルの番号を示しません (Debian 13 で確認)。
 
 ### 決定
 
 - SSH でのコマンド実行を実装します。
-- TCP を基本にします。Hyper-V ソケットは、実機の調査で使えると分かった場合に加え、使えるときは優先します。
+- Hyper-V ソケットを設定した VM ではそれを使い、ほかは TCP を使います。設定の方法は、文書と help に書きます。
+- 認証は、パスワードと秘密鍵の両方に対応します。利用者が `tweezers credential set` で登録します。
+- 登録のときにサーバーの鍵を保存し、違う鍵なら断ります。
+- `vm_exec` を両方のゲストに使います。Linux では、bash があれば bash、なければ sh で実行し、使ったシェルを結果に入れます。
+- `sudo` で実行する引数を加えます。
+- IP アドレスは、登録した値、ゲストからの情報、ホストの対応表の順に使います。
 
 ### 経緯
 
@@ -473,6 +495,13 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 | --- | --- | --- | --- | --- |
 | 2026-12-26 17:48 | [Q-030](261226-advisory-adoption-discussion.md#q-030-linux-ゲストでのコマンド実行) | B: SSH での実行を実装する | なし | 新規に決定 |
 | 2026-12-26 18:15 | [Q-049](261226-advisory-adoption-discussion.md#q-049-linux-ゲストへの-ssh-の経路) | A: TCP を基本にする。Hyper-V ソケットは、実機の調査で使えると分かった場合に加え、使えるときは優先する | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-066](261226-advisory-adoption-discussion.md#q-066-ssh-の認証) | A: パスワードと秘密鍵の両方に対応する。`tweezers credential set` に、鍵のファイルを指定するオプションを加える | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-067](261226-advisory-adoption-discussion.md#q-067-ssh-の接続先の確認) | A: アカウントの登録のときに鍵を保存し、違う鍵なら断る | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-068](261226-advisory-adoption-discussion.md#q-068-hyper-v-ソケットの準備) | A: 設定の方法を文書と help に書く。設定された VM では Hyper-V ソケットを使い、ほかは TCP を使う | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-069](261226-advisory-adoption-discussion.md#q-069-linux-でのコマンド実行のツール) | A: `vm_exec` を、両方のゲストに使えるようにする。`vm_info` に、カーネルの種類を加える | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-070](261226-advisory-adoption-discussion.md#q-070-linux-で使うシェル) | A: bash があれば bash、なければ sh を使う。使ったシェルを結果に入れる | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-071](261226-advisory-adoption-discussion.md#q-071-linux-での管理者の操作) | A: `vm_exec` に、`sudo` で実行する引数を加える | なし | 決定を補足 |
+| 2026-12-27 07:56 | [Q-075](261226-advisory-adoption-discussion.md#q-075-ゲストの-ip-アドレスの調べ方) | A: ゲストからの情報、ホストの対応表の順に調べる。見つからない VM のために、利用者がアドレスかホスト名を登録できるようにする | なし | 決定を補足 |
 
 ## LADR-017 入力スキーマ、結果、ツールの一覧、注釈
 
@@ -594,3 +623,27 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 | --- | --- | --- | --- | --- |
 | 2026-12-26 17:48 | [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド) | B: コマンドと MCP のツールの両方を加える | なし | 新規に決定 |
 | 2026-12-26 18:15 | [Q-048](261226-advisory-adoption-discussion.md#q-048-mcp-の診断ツールが返す範囲) | B: 端末のコマンドと同じ内容を返す。設計上の約束は書き換える | なし | 決定を補足 |
+
+## LADR-021 Linux への文字の入力
+
+決定者: Tetsuo Honda
+最終更新日: 2026-12-27
+
+### 背景と課題
+
+`vm_type` が一部の Ubuntu を Linux と見分けられず、エラーなしで文字を失います。
+
+### 得られた事実
+
+- 原因は、Ubuntu のカーネルが Hyper-V に名乗る値の不具合です ([Launchpad 2158462](https://bugs.launchpad.net/bugs/2158462))。Ubuntu 26.04 のインストーラーのカーネル 7.0.0-30 で起き、更新後の 7.0.0-56 では起きません。
+- 不具合のあるカーネルでは、`OSPlatformId` がなく、`OSVendor` が 128 になります。OS の起動前の `OSVendor` は 0 です。
+
+### 決定
+
+- ゲストの種類の判定に使う値に、`OSVendor` を加えます。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-27 07:56 | [Q-074](261226-advisory-adoption-discussion.md#q-074-ubuntu-での文字の入力の不具合) | A: 判定に使う値に `OSVendor` を加える | なし | 新規に決定 |

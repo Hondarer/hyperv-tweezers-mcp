@@ -26,7 +26,7 @@ const (
 
 // ExecFunc runs a script in the guest with the stored credential of the VM. It calls started when the script no longer
 // waits for others.
-type ExecFunc func(ctx context.Context, vm worker.VM, script string, timeout time.Duration, started func()) (*guest.Result, error)
+type ExecFunc func(ctx context.Context, vm worker.VM, script guest.Script, started func()) (*guest.Result, error)
 
 // goesOn ends the descriptions of the tools that use Deps.run.
 const goesOn = " If it takes longer than 50 seconds, the result holds a number for vm_operation_status instead."
@@ -66,8 +66,8 @@ func (d Deps) addManage(s *server) {
 	}, d.checkpointDelete)
 	addTool(s, &mcp.Tool{
 		Name: "vm_exec",
-		Description: "Run a PowerShell script in a running Windows VM and return its output. It needs no network and shows nothing on the screen. " +
-			"It runs with the account that the user stored, elevated if that is an administrator, in a new session per call." + goesOn,
+		Description: "Run a script in a running VM and return its output: PowerShell in Windows, bash (or sh without bash) in Linux through SSH. Nothing shows on the screen. " +
+			"It runs with the account that the user stored, in a new session per call: elevated in Windows if that is an administrator, and as root in Linux only with sudo." + goesOn,
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(true)},
 	}, d.exec, between("timeout_seconds", 1, maxExecSeconds))
 }
@@ -246,7 +246,8 @@ func sentence(out operationResult) *mcp.CallToolResult {
 
 type execIn struct {
 	VM      string `json:"vm" jsonschema:"VM name or ID"`
-	Script  string `json:"script" jsonschema:"Windows PowerShell script"`
+	Script  string `json:"script" jsonschema:"Windows PowerShell script, or shell script for a Linux guest"`
+	Sudo    bool   `json:"sudo,omitempty" jsonschema:"run as root with sudo, only for Linux guests"`
 	Timeout int    `json:"timeout_seconds,omitempty" jsonschema:"1 to 600, default 60; the output is lost when it is reached"`
 }
 
@@ -263,6 +264,9 @@ func (d Deps) exec(ctx context.Context, req *mcp.CallToolRequest, in execIn) (*m
 	}
 	// Like typed text, a script may hold a password.
 	rec := audit.Record{Tool: "vm_exec", VM: in.VM, Detail: fmt.Sprintf("%d bytes", len(in.Script))}
+	if in.Sudo {
+		rec.Detail += ", sudo"
+	}
 	vm, err := d.admit(ctx, policy.Exec, &rec, cmp.Or(invalid, d.ops.room()))
 	if err != nil {
 		return nil, execOut{}, err
@@ -271,9 +275,13 @@ func (d Deps) exec(ctx context.Context, req *mcp.CallToolRequest, in execIn) (*m
 		return nil, execOut{}, d.record(ctx, rec, fmt.Errorf("the VM is not running (state: %s)", vm.State))
 	}
 	out, err := d.run(ctx, req, vm, rec, func(ctx context.Context, watch func(int)) (operationResult, error) {
-		res, err := d.Exec(ctx, vm, in.Script, time.Duration(in.Timeout)*time.Second, func() { watch(-1) })
+		res, err := d.Exec(ctx, vm, guest.Script{Text: in.Script, Sudo: in.Sudo, Timeout: time.Duration(in.Timeout) * time.Second}, func() { watch(-1) })
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("the script did not end in %d seconds; the session was closed, but programs it started may still run", in.Timeout)
+			if errors.Is(err, guest.ErrStillRunning) {
+				err = fmt.Errorf("the script did not end in %d seconds; %w", in.Timeout, guest.ErrStillRunning)
+			} else {
+				err = fmt.Errorf("the script did not end in %d seconds; the session was closed, but programs it started may still run", in.Timeout)
+			}
 		}
 		if err != nil {
 			return operationResult{}, err

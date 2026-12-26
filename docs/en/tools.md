@@ -187,9 +187,9 @@ Table: Tool list
 | `vm_dvd` | Insert and eject ISO files | `--allow-iso` |
 | `vm_configure` | Change the number of virtual processors and the memory | `--max-cpu`, `--max-memory` |
 | `vm_network` | Change the connection of a network adapter | `--allow-switch` |
-| `vm_exec` | Run a PowerShell script in a Windows guest | `--allow-exec` |
-| `vm_copy_to` | Copy a file from the host to a Windows guest | `--allow-copy-to` |
-| `vm_copy_from` | Copy a file from a Windows guest to the host | `--allow-copy-from` |
+| `vm_exec` | Run a script in the guest (PowerShell in Windows, bash or sh in Linux) | `--allow-exec` |
+| `vm_copy_to` | Copy a file from the host to the guest | `--allow-copy-to` |
+| `vm_copy_from` | Copy a file from the guest to the host | `--allow-copy-from` |
 | `vm_operation_status` | Return the state or the result of a long operation | None |
 | `vm_operation_cancel` | Stop a `vm_exec` or a copy that became a long operation | The option of the first tool |
 | `tweezers_doctor` | Look for problems in the settings and the environment | None |
@@ -215,8 +215,9 @@ Table: Topics
 | `overview` | General description, tools by purpose, recommended workflow |
 | `input` | Screen and coordinates, text, keys, mouse, Linux guests, sign-in screen, UAC prompts |
 | `power` | Power operations and checkpoints |
-| `exec` | Running PowerShell in a Windows guest |
-| `files` | Copying files to and from a Windows guest |
+| `exec` | Running commands in a guest |
+| `files` | Copying files to and from a guest |
+| `linux` | What differs for commands and copies in Linux guests (SSH, `sudo`, paths, errors) |
 | `wait` | State of a VM, waiting for a state or a change of the screen, diagnosis |
 | `configure` | ISO files, virtual processors, memory and network |
 | `policy` | What is permitted, and what to do when a call is refused |
@@ -414,12 +415,12 @@ Table: Result of vm_info
 | `disks` | Type of each virtual disk, its largest size and the size it uses on the host, in bytes |
 | `dvds` | ID and state of each DVD drive: `empty`, `allowed` (an ISO of a permitted folder, with its `path`) or `other` |
 | `checkpoints` | Type of the checkpoints, and the setting for creating them automatically |
-| `reported_by_guest` | Name and version of the operating system, computer name and IP addresses |
+| `reported_by_guest` | `kernel` (`windows`, `linux` or `other`), name and version of the operating system, computer name and IP addresses |
 | `unavailable` | Names of the items that could not be read |
 
 - Programs in the guest can change the values in `reported_by_guest`. Do not use them for decisions about safety.
 - The paths of the disks, the paths of ISO files that are not permitted and the notes of the VM are not returned.
-- `reported_by_guest` cannot be read while the VM is off.
+- `reported_by_guest` cannot be read while the VM is off. For some guests it holds only `kernel`.
 
 ### vm_wait
 
@@ -442,11 +443,11 @@ Table: Values of until
 | `heartbeat` | The VM runs, and the heartbeat of the integration services is normal |
 | `restarted` | The VM started after `since`, and the heartbeat is normal |
 | `screen` | The screen can be read and has not changed for 0.6 seconds |
-| `powershell` | PowerShell Direct can connect with the stored account. Needs `--allow-exec`, `--allow-copy-to` or `--allow-copy-from` |
+| `exec` | `vm_exec` and copies work: PowerShell Direct (Windows) or SSH (Linux) can connect with the stored account. Needs `--allow-exec`, `--allow-copy-to` or `--allow-copy-from` |
 
 `reached` in the result is `true` if the VM got to the state, and `false` if it did not in time. `false` is not an error; call the tool again to wait longer. The result also has the last `state`, `heartbeat` and `started`.
 
-If the guest refuses the sign-in, `powershell` returns an error at once, because repeating it could lock the account. A guest also refuses a correct account while it shuts down or restarts. After a restart, wait for `restarted` or `heartbeat` first.
+If the guest refuses the sign-in, `exec` returns an error at once, because repeating it could lock the account. It does the same if no account is stored, or if the key of a Linux server is not stored or is another one. A Windows guest also refuses a correct account while it shuts down or restarts. After a restart, wait for `restarted` or `heartbeat` first.
 
 Wait for the end of a restart as follows.
 
@@ -616,16 +617,26 @@ Table: Arguments of vm_network
 
 ### vm_exec
 
-Runs a PowerShell script in a running Windows guest and returns the output. It uses PowerShell Direct, so the guest needs no network. Nothing is shown on the screen.
+Runs a script in a running guest and returns the output. Nothing is shown on the screen.
 
-It signs in to the guest with the account stored with [tweezers credential](reference.md#credential). If that is an administrator, the script runs elevated.
+Table: Kind of guest and how the script runs
+
+| Guest | Runs in | Connection |
+| --- | --- | --- |
+| Windows | Windows PowerShell | PowerShell Direct. The guest needs no network |
+| Linux | bash, or sh if there is none | SSH. It tries a [Hyper-V socket](operations.md#setting-up-a-hyper-v-socket) first, and the network if that does not connect |
+
+The number that Hyper-V reports for the kernel tells the kind (`kernel` of [vm_info](#vm_info)). Other kinds, and guests whose kind is not known, are an error. It is not known right after the start, and while the integration service Key-Value Pair Exchange (`key_value`) is disabled.
+
+It signs in to the guest with the account stored with [tweezers credential](reference.md#credential). In Windows, the script runs elevated if that is an administrator.
 
 Table: Arguments of vm_exec
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `vm` | string | Yes | Name or ID of the VM |
-| `script` | string | Yes | Windows PowerShell script, 1 to 100000 bytes |
+| `script` | string | Yes | Windows PowerShell script, or shell script for Linux, 1 to 100000 bytes |
+| `sudo` | boolean | | If `true`, run as administrator with `sudo`. Only for Linux. Default `false` |
 | `timeout_seconds` | integer | | Time limit in seconds, 1 to 600. 60 if left out |
 
 After 50 seconds, it [returns a number and goes on](#long-operations). The following fields are there when the script ended (`state` is `done`).
@@ -635,31 +646,41 @@ Table: Result of vm_exec
 | Field | Description |
 | --- | --- |
 | `stdout` | Output of the script |
-| `stderr` | Error records, and standard error of programs; left out if there is none |
-| `failed` | Whether the script stopped early, for example with a terminating error. `false` if it ended with `exit` |
-| `exit_code` | The exit code of `exit` if the script ended with it, or else that of the last program that the script ran. Left out if there is neither |
+| `stderr` | Standard error of programs, and error records of PowerShell; left out if there is none |
+| `failed` | Whether the script stopped early, for example with a terminating error. `false` if it ended with `exit`. In Linux, whether a signal ended the shell |
+| `exit_code` | The exit code of `exit` if the script ended with it, or else that of the last program that the script ran. Left out if there is neither. In Linux, the exit code of the script |
+| `shell` | What ran the script: `powershell`, `bash` or `sh` |
 | `truncated` | `true` if the output was cut |
 
 - `stdout` and `stderr` hold up to 50000 characters each. The rest is dropped, but the script runs to its end.
 - Even if `failed` is `false`, a program may have failed. Check `exit_code` and `stderr` too.
 - Each call uses a new session, so variables and the current directory do not remain for the next call.
 - Calls for the same VM, including [copies of files](#copying-files), run one at a time, in turn. The time that a call waits is not part of `timeout_seconds`.
-- What `Write-Host` shows is not returned.
+- What `Write-Host` of PowerShell shows is not returned.
 - When the time limit is reached, the session is closed and an error is returned. The output so far is lost. Programs that the script started may still run.
 
 ```json
 {
   "state": "done",
   "stdout": "Windows 11 Pro",
-  "failed": false
+  "failed": false,
+  "shell": "powershell"
 }
 ```
 
 CodeBlock: Example of a result of vm_exec
 
+#### Scripts in Linux
+
+- The script runs in bash or sh, whatever the login shell of the account is. Its standard input is empty, and there is no terminal.
+- bash starts without reading `.bashrc` and other startup files. Environment variables that the login shell set from such files are passed on.
+- If a program in the background keeps the output open, the result comes only when that program ends. Separate it, for example with `program >/dev/null 2>&1 &`.
+- `sudo` uses the stored password. Without a stored password, it works only if `sudo` asks for none. `sudo` is tried first, and if it does not work, the script is not sent and the call is an error.
+- At the time limit and when it is stopped, `tweezers` signs in over another connection and stops the script with the programs that it started. Programs separated with `setsid` or started as a service remain. If the script could not be stopped, the error says so.
+
 ## Copying files
 
-These tools copy one file to or from a running Windows guest. They use the same account as `vm_exec` and PowerShell Direct, so the guest needs no network.
+These tools copy one file to or from a running guest. The account and the connection are the same as for [vm_exec](#vm_exec).
 
 Table: Arguments of vm_copy_to and vm_copy_from
 
@@ -667,7 +688,7 @@ Table: Arguments of vm_copy_to and vm_copy_from
 | --- | --- | --- | --- |
 | `vm` | string | Yes | Name or ID of the VM |
 | `host_path` | string | Yes | Absolute path of the file on the host, in a permitted folder |
-| `guest_path` | string | Yes | Absolute path of the file in the guest, starting with a drive, such as `C:\Temp\setup.msi` |
+| `guest_path` | string | Yes | Absolute path of the file in the guest, starting with a drive in Windows, such as `C:\Temp\setup.msi`, and with `/` in Linux, such as `/home/user/setup.sh` |
 | `overwrite` | boolean | | If `true`, replace a file of the same name at the destination. By default `false`, and such a file is an error |
 
 `bytes` in the result is the size, and `sha256` the hash.
@@ -684,6 +705,12 @@ CodeBlock: Example of a result of a copy
 - After 50 seconds, it [returns a number and goes on](#long-operations). There is no limit for the whole time, but a copy that makes no progress for 60 seconds is ended.
 - After a failure or a stop, the temporary file is deleted. If the connection to the guest was lost, it can remain in the guest. The error gives its name then.
 - An elevated `tweezers` refuses to copy, so that files are not read or written with elevated rights.
+
+Linux guests differ as follows.
+
+- `~` and variables in `guest_path` are not replaced. A path with a line break is refused.
+- Files are read and written with the rights of the stored account, without `sudo`. For a place that only the administrator can write, copy to the home folder, and move the file with `sudo` of `vm_exec`.
+- A copied file gets the default permissions of the account. The permissions and the owner of a file that it replaces are not kept. A program needs `chmod +x`.
 
 ### vm_copy_to
 
@@ -778,14 +805,18 @@ Table: Verified scope
 | Symbol keys of `vm_key` in a Linux guest with the US layout | Verified | Same host. Text console of Ubuntu 22.04, generation 2. The 11 of `us`, with and without `shift` |
 | Ctrl with a symbol key in a Linux guest, and symbol keys of `us` in a Windows guest with the US layout | Unverified | None |
 | Other Linux distributions | Unverified | None |
-| `vm_info` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2), with the VM running and off |
-| All states of `vm_wait`, including `powershell` right after the start and after a restart, and ending with a wrong password | Verified | Same as above |
+| `vm_info` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2), with the VM running and off. `kernel` also with Debian 13 and Ubuntu 26.04 |
+| All states of `vm_wait`, including `exec` right after the start and after a restart, and ending with a wrong password | Verified | Same as above |
 | `drag` of `vm_mouse`; region and `changed_since` of `vm_screenshot` | Verified | Same as above. Text in the box of the sign-in screen was selected by dragging |
 | `save`, `pause` and `resume` of `vm_power`, and refusal of operations while paused | Verified | Same as above |
 | Inserting, replacing and ejecting with `vm_dvd`, and adding a drive | Verified | Same as above, with the VM running and off |
 | Changing the number of virtual processors and the memory, static and dynamic, with `vm_configure`, and changing them back | Verified | Same as above |
 | Switching, disconnecting and connecting again with `vm_network` | Verified | Same as above. Switching with the VM off; disconnecting and connecting again also while it ran |
 | Copying files in both directions: Japanese names, refusing to replace, a log in use, the number of a copy that takes longer than 50 seconds, stopping, equal contents | Verified | Same as above, with a file of 330 MB, at 3 to 7 MB/s |
+| `vm_exec` in Linux guests: Japanese output, exit codes, the limit of the output, signals, the script not in the list of processes, the time limit and canceling, `sudo` with and without a question for the password | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Debian 13 and Ubuntu 26.04, generation 2, Default Switch), with a password over a Hyper-V socket and over the network, with a private key over the network |
+| Copying files in both directions in Linux guests: a file of 20 MiB, a name with spaces, quotation marks and Japanese characters, refusing to replace, a place that cannot be written | Verified | Same environment. With a password, over a Hyper-V socket and over the network |
+| `exec` of `vm_wait` in Linux guests: after a restart that changes the IP address, and when the sign-in is refused | Verified | Same environment |
+| `vm_exec` and copies in Linux of the Red Hat family, Ubuntu 24.04 and earlier, Linux without systemd, and with virtual switches other than Default Switch | Unverified | None |
 | `tweezers_doctor` | Verified | Automated tests. The command that checks the same was run on a real machine |
 | Refusing copies in an elevated process | Verified | Automated tests |
 | `vm_info`, `vm_dvd` and `vm_network` with a VM of generation 1 | Unverified | None |
@@ -804,14 +835,17 @@ Table: Verified scope
 - Only the `tweezers` processes of the same user wait for each other's input. People, programs in the guest and the `tweezers` of other users can still change the screen.
 - An input that has started is sent to its end even if the call is canceled. Another `tweezers` process of the same user can start its input meanwhile.
 - Anyone who can operate Hyper-V can change the notes of a checkpoint. The mark in them prevents mistakes, not deliberate changes.
-- `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
-- `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
+- `vm_exec` and copies work only with Windows guests, and with Linux guests that run an SSH server on port 22. They do not work with a VM whose integration service Key-Value Pair Exchange is disabled.
+- Connections to Linux guests do not support other ports, SSH certificates, ssh-agent, jump hosts, or servers that combine several ways to sign in.
+- If `tweezers` is killed, a script that runs in a Linux guest does not stop.
+- With `vm_exec` in Windows guests, programs that write UTF-8 to a console with another code page can return garbled text.
+- `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same Windows VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
 - If a script of `vm_exec` runs `exit` in `Invoke-Expression`, the exit code is not known. `failed` is `true` then.
 - Operations on power, checkpoints and the configuration cannot be stopped once they have started.
 - Results of long operations cannot be read after `tweezers` was started again.
 - Whether the image of the screen reaches the model of an agent depends on how the agent is made.
 - Dragging uses the left button only.
-- Files can be copied only to and from Windows guests, one file per call. The dates, attributes and access rights of the file are not copied.
+- Each call copies one file. The dates, attributes and access rights of the file are not copied.
 - Without `overwrite`, `vm_copy_from` needs a folder on a file system with hard links, such as NTFS. On exFAT, set `overwrite` to `true`.
 - `started` is calculated from the uptime and can be a few seconds off. It also becomes newer when a saved VM is started, and it can move after a pause. `restarted` of `vm_wait` does not tell these from a restart.
 - Creating and deleting VMs, adding disks, changing the boot order and creating virtual switches are not provided.

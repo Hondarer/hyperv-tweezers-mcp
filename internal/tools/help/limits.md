@@ -5,11 +5,11 @@ The settings above hold the numbers. This is what tweezers cannot do, and what t
 | Not possible | Instead |
 | --- | --- |
 | Operating VMs of another host | Run tweezers on that host. |
-| Typing characters that are not ASCII in a Linux guest | Type a command that writes them, such as `printf` with escape codes. |
-| Reading the screen as text | `vm_exec` returns text in Windows guests. |
-| `vm_exec` in a Linux guest | Type the command in a terminal and read the screen. |
-| Copying files to or from a Linux guest | Use the network of the guest, or an ISO file with `vm_dvd`. |
-| Copying a folder | Copy a zip file (topic `files`). |
+| Typing characters that are not ASCII in a Linux guest | Write them with `vm_exec`, or type a command such as `printf` with escape codes. |
+| Reading the screen as text | `vm_exec` returns text. |
+| `vm_exec` and copying files with a guest that runs neither Windows nor Linux, or a Linux guest without an SSH server on port 22 | Type the command in a terminal and read the screen. For files, use the network of the guest, or an ISO file with `vm_dvd`. |
+| Copying files to a place that only root can write in Linux | Copy to the home folder, and move the file with `vm_exec` and `sudo`. |
+| Copying a folder | Copy a zip or tar file (topic `files`). |
 | Seeing the desktop of an enhanced session | tweezers sees the console only (topic `input`). |
 | Creating or deleting VMs, adding disks, changing the boot order | Ask the user. |
 | Changing processors or memory while the VM runs | Shut it down first. |

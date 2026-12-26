@@ -34,6 +34,10 @@ func TestCopyRefused(t *testing.T) {
 			{"C:/allowed/x", "//server/share/x", false, "guest_path"},
 			{"C:/allowed/x", "D:/a*", false, "guest_path"},
 			{"C:/allowed/x", "D:/", false, "guest_path"},
+			{"C:/allowed/x", "/srv/", false, "guest_path"},
+			{"C:/allowed/x", "/srv/..", false, "guest_path"},
+			{"C:/allowed/x", "/srv/a\nb", false, "guest_path"},
+			{"C:/allowed/x", "~/x", false, "guest_path"},
 		} {
 			folders := []string{"C:/allowed"}
 			d := Deps{Policy: policy.Policy{CopyTo: folders, CopyFrom: folders}, Elevated: tt.elevated}
@@ -53,7 +57,7 @@ func TestCopyEmptyResult(t *testing.T) {
 		}
 		return guest.Copied{SHA256: "digest"}, nil
 	}
-	args := map[string]any{"vm": "lab", "host_path": "C:/allowed/file", "guest_path": "D:/file"}
+	args := map[string]any{"vm": "lab", "host_path": "C:/allowed/file", "guest_path": "/srv/a: b*?"}
 	out, res, msg := callJSON(t, connect(t, d), "vm_copy_from", args)
 	if res.IsError || out.State != "done" || out.Bytes == nil || *out.Bytes != 0 || out.SHA256 != "digest" {
 		t.Errorf("result: %s", msg)

@@ -15,7 +15,7 @@ import (
 
 type waitIn struct {
 	VM      string `json:"vm" jsonschema:"VM name or ID"`
-	Until   string `json:"until" jsonschema:"running, off, heartbeat, restarted, screen (still for 0.6 seconds) or powershell"`
+	Until   string `json:"until" jsonschema:"running, off, heartbeat, restarted, screen (still for 0.6 seconds) or exec (vm_exec and file copies work)"`
 	Since   string `json:"since,omitempty" jsonschema:"started before the restart, only for restarted"`
 	Timeout int    `json:"timeout_seconds,omitempty" jsonschema:"1 to 50, default 50"`
 }
@@ -50,11 +50,11 @@ func (d Deps) waitVM(ctx context.Context, _ *mcp.CallToolRequest, in waitIn) (*m
 		}
 	case in.Since != "":
 		err = errors.New("give since only for restarted")
-	case in.Until == "powershell":
+	case in.Until == "exec":
 		if d.Policy.Check(policy.Exec) != nil && d.Policy.Check(policy.CopyTo) != nil && d.Policy.Check(policy.CopyFrom) != nil {
-			err = errors.New("waiting for PowerShell requires --allow-exec, --allow-copy-to or --allow-copy-from")
+			err = errors.New("waiting for exec requires --allow-exec, --allow-copy-to or --allow-copy-from")
 		} else if d.Ready == nil {
-			err = errors.New("the PowerShell sign-in check is unavailable")
+			err = errors.New("the sign-in check is unavailable")
 		}
 	}
 	var vm worker.VM
@@ -89,7 +89,7 @@ func (d Deps) waitVM(ctx context.Context, _ *mcp.CallToolRequest, in waitIn) (*m
 		case "screen":
 			res, err := d.Worker.Call(ctx, worker.Request{Op: "screen", VM: vm.ID, SettleMs: settleMs, TimeoutMs: 1000})
 			return err == nil && res.Screen != nil && res.Screen.Settled, nil
-		case "powershell":
+		case "exec":
 			retry, err := d.Ready(ctx, vm)
 			// Repeating a refused sign-in could lock the account.
 			if err != nil && retry {

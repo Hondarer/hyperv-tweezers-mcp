@@ -35,7 +35,7 @@ In a classic console window, PSReadLine 2.0.0 to 2.1.0 ignores input that is sen
 
 ### Linux guests
 
-Linux guests receive key presses, not characters, and only ASCII text can be typed. `vm_type` presses the keys of the US layout, unless `layout` is `jp` for the Japanese one. Set it to the layout that the guest uses at that moment: the boot menu and the desktop may differ. With other layouts, some characters come out wrong.
+Linux guests receive key presses, not characters, and only ASCII text can be typed. `vm_type` presses the keys of the US layout, unless `layout` is `jp` for the Japanese one. Set it to the layout that the guest uses at that moment: the boot menu and the desktop may differ. With other layouts, some characters come out wrong. For commands, `vm_exec` is more reliable (topic `linux`).
 
 ## Keys
 

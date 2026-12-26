@@ -13,8 +13,8 @@ It runs on Windows x64 hosts only and operates only VMs on the same host. This p
 ### Features
 
 - **Reaches every screen**: it works on the sign-in screen, UAC prompts, the boot menu and text consoles, in Windows and Linux guests.
-- **Nothing to install in the VM**: no agent, no service and no network connection to the guest is needed.
-- **Commands and files without a network**: `vm_exec` runs PowerShell in a Windows guest and returns the output as text, and `vm_copy_to` and `vm_copy_from` copy files (PowerShell Direct).
+- **Nothing to install in the VM**: the screen and input need no agent, no service and no network connection to the guest.
+- **Commands and files**: `vm_exec` runs a script, in PowerShell in a Windows guest and in bash or sh in a Linux guest, and returns the output as text. `vm_copy_to` and `vm_copy_from` copy files. In Windows this uses PowerShell Direct, which needs no network. In Linux it uses the SSH server of the guest, over a Hyper-V socket or the network.
 - **Waits for you**: `vm_wait` waits until a VM has started, restarted or can run commands, and `vm_screenshot` until the screen changes.
 - **A way back**: with checkpoints, an agent can try something and return the VM to its earlier state.
 - **Permits only what you choose**: only the VMs that you name can be used, and by default they can only be viewed.
@@ -41,8 +41,8 @@ Table: Tools
 | `vm_dvd` | Insert or eject an ISO file |
 | `vm_configure` | Change the number of virtual processors and the memory |
 | `vm_network` | Connect a network adapter to a virtual switch or disconnect it |
-| `vm_exec` | Run a PowerShell script in a Windows guest and return its output |
-| `vm_copy_to`, `vm_copy_from` | Copy a file to or from a Windows guest |
+| `vm_exec` | Run a script, PowerShell in a Windows guest and a shell script in a Linux guest, and return its output |
+| `vm_copy_to`, `vm_copy_from` | Copy a file to or from a guest |
 | `vm_operation_status`, `vm_operation_cancel` | Get the result of an operation that takes longer than 50 seconds, or stop such a script or copy |
 
 Input tools wait until the screen stops changing and return it. For the inputs and outputs, what has been verified and the limitations, see the [Tools Reference](docs/en/tools.md).
@@ -68,7 +68,7 @@ Table: Bundled skills
 
 4. Tell the agent: "Use vm_list of tweezers and tell me which VMs you can use."
 
-`vm_exec` needs `--allow-exec` and an account that you store once per VM ([Storing a guest account](docs/en/user-guide.md#storing-a-guest-account)). Copying files uses the same account.
+`vm_exec` needs `--allow-exec` and an account that you store once per VM ([Storing a guest account](docs/en/user-guide.md#storing-a-guest-account)). Copying files uses the same account. For a Linux VM, [store it while the VM runs](docs/en/user-guide.md#for-a-linux-vm).
 
 If something does not work, run `tweezers doctor` with the options of the registration. It tells the problems and their remedies.
 
@@ -98,6 +98,7 @@ An agent that can accept UAC prompts has administrator rights in the VM. Use VMs
 - Copying files, ISO files and changes of the configuration are permitted by folder (`--allow-copy-to`, `--allow-copy-from`, `--allow-iso`), by virtual switch (`--allow-switch`) and up to a limit (`--max-cpu`, `--max-memory`). `--allow-copy-to` is close to `--allow-exec`: a file placed in a startup folder can run as a program.
 - Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
 - `--audit-log FILE` records each tool call as JSON Lines. Typed text, scripts and the contents of copied files are not recorded, only their length.
+- If the stored account of a Linux guest may use `sudo`, an agent with `--allow-exec` can run scripts as root too.
 - Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
 - While a session for shell commands runs, every program that runs as you can operate the VMs within its permissions, even without elevation if the session is elevated.
 
@@ -122,8 +123,8 @@ Windows x64 のホスト専用で、同じホストの VM だけを扱います�
 ### 特長
 
 - **どの画面にも届く**: Windows と Linux のゲストで、サインイン画面、UAC のプロンプト、起動メニュー、文字コンソールも操作できます。
-- **VM に何も入れない**: エージェントやサービスの導入も、ゲストへのネットワーク接続も要りません。
-- **ネットワークなしのコマンド実行とファイル転送**: `vm_exec` が Windows ゲストで PowerShell を実行し、出力を文字で返します。`vm_copy_to` と `vm_copy_from` がファイルをコピーします (PowerShell Direct)。
+- **VM に何も入れない**: 画面と入力の操作には、エージェントやサービスの導入も、ゲストへのネットワーク接続も要りません。
+- **コマンド実行とファイル転送**: `vm_exec` が Windows ゲストで PowerShell、Linux ゲストで bash か sh のスクリプトを実行し、出力を文字で返します。`vm_copy_to` と `vm_copy_from` がファイルをコピーします。Windows では PowerShell Direct を使うため、ネットワークは要りません。Linux では、ゲストの SSH のサーバーに、Hyper-V ソケットかネットワークでつなぎます。
 - **待つことを任せられる**: `vm_wait` が、VM の起動や再起動の完了と、コマンドを実行できる状態を待ちます。`vm_screenshot` は、画面の変化を待てます。
 - **元に戻せる**: チェックポイントを使い、試したあとで VM を前の状態に戻せます。
 - **選んだことだけを許可**: 指定した VM だけを使え、既定では画面を見ることしかできません。
@@ -150,8 +151,8 @@ Table: ツール
 | `vm_dvd` | ISO ファイルを接続し、取り外す |
 | `vm_configure` | 仮想プロセッサの数とメモリを変える |
 | `vm_network` | ネットワーク アダプターを仮想スイッチに接続し、切り離す |
-| `vm_exec` | Windows ゲストの中で PowerShell のスクリプトを実行し、出力を返す |
-| `vm_copy_to`、`vm_copy_from` | Windows ゲストとの間でファイルをコピーする |
+| `vm_exec` | Windows ゲストでは PowerShell、Linux ゲストではシェルのスクリプトを実行し、出力を返す |
+| `vm_copy_to`、`vm_copy_from` | ゲストとの間でファイルをコピーする |
 | `vm_operation_status`、`vm_operation_cancel` | 50 秒を超える処理の結果を受け取る。そのスクリプトか転送を中止する |
 
 入力のツールは、画面の変化が止まるまで待ってから、その画面を返します。入出力、検証済みの範囲、制限は [ツール リファレンス](docs/ja/tools.md) を参照してください。
@@ -177,7 +178,7 @@ Table: 同梱スキル
 
 4. エージェントに「tweezers の vm_list で、使える VM を教えて」と指示します。
 
-`vm_exec` を使うには、`--allow-exec` と、VM ごとに一度登録するアカウントが必要です ([ゲストのアカウントの登録](docs/ja/user-guide.md#ゲストのアカウントの登録))。ファイルの転送にも、同じアカウントを使います。
+`vm_exec` を使うには、`--allow-exec` と、VM ごとに一度登録するアカウントが必要です ([ゲストのアカウントの登録](docs/ja/user-guide.md#ゲストのアカウントの登録))。ファイルの転送にも、同じアカウントを使います。Linux の VM では、[稼働中に登録してください](docs/ja/user-guide.md#linux-の-vm-の場合)。
 
 うまく動かない場合は、登録と同じオプションを付けて `tweezers doctor` を実行します。問題と直し方を表示します。
 
@@ -207,6 +208,7 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 - ファイルの転送、ISO、構成の変更は、フォルダー (`--allow-copy-to`、`--allow-copy-from`、`--allow-iso`)、仮想スイッチ (`--allow-switch`)、上限 (`--max-cpu`、`--max-memory`) で許可します。`--allow-copy-to` は `--allow-exec` に近い許可です。スタートアップのフォルダーに置いたファイルは、プログラムとして実行される場合があります。
 - 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
 - `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列、スクリプト、転送したファイルの内容は記録せず、長さだけを残します。
+- Linux ゲストで `sudo` を使えるアカウントを登録すると、`--allow-exec` を許可したエージェントは、管理者としても実行できます。
 - ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。
 - シェルから使うためのセッションが動いている間は、同じユーザーとして動くすべてのプログラムが、許可した範囲で VM を操作できます。昇格したセッションでは、昇格していないプログラムも同じです。
 

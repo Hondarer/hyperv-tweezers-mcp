@@ -49,11 +49,11 @@ func (h *slowHost) Call(ctx context.Context, req worker.Request) (*worker.Respon
 	return (&manager{}).Call(ctx, req)
 }
 
-func (h *slowHost) exec(ctx context.Context, _ worker.VM, script string, _ time.Duration, started func()) (*guest.Result, error) {
+func (h *slowHost) exec(ctx context.Context, _ worker.VM, script guest.Script, started func()) (*guest.Result, error) {
 	if err := h.work(ctx, func(int) { started() }); err != nil {
 		return nil, err
 	}
-	return &guest.Result{Stdout: "output of " + script}, nil
+	return &guest.Result{Stdout: "output of " + script.Text}, nil
 }
 
 func slowDeps(h *slowHost, answerWithin time.Duration) Deps {
@@ -229,8 +229,8 @@ func TestCanceledCallEndsTheScript(t *testing.T) {
 	h.begin <- struct{}{}
 	d := slowDeps(h, time.Minute)
 	ended := make(chan error, 1)
-	d.Exec = func(ctx context.Context, vm worker.VM, s string, timeout time.Duration, started func()) (*guest.Result, error) {
-		_, err := h.exec(ctx, vm, s, timeout, started)
+	d.Exec = func(ctx context.Context, vm worker.VM, s guest.Script, started func()) (*guest.Result, error) {
+		_, err := h.exec(ctx, vm, s, started)
 		ended <- err
 		return nil, err
 	}

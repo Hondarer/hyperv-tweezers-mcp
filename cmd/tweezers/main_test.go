@@ -82,6 +82,9 @@ func TestCommandLine(t *testing.T) {
 		{"credential bogus", 2, "tweezers credential: unknown command"},
 		{"credential set", 2, "tweezers credential: set needs exactly one VM"},
 		{"credential set --password-stdin lab", 2, "tweezers credential: --password-stdin needs --user"},
+		{"credential set --host-key MD5:00 lab", 2, "tweezers credential: --host-key needs a fingerprint"},
+		{"credential set --address u@host lab", 2, "tweezers credential: --address needs an IP address or a host name"},
+		{"credential set --key= lab", 2, "tweezers credential: --key needs a value"},
 		{"credential delete", 2, "tweezers credential: delete needs exactly one VM"},
 		{"credential list lab", 2, "tweezers credential: list takes no arguments"},
 	} {
@@ -105,6 +108,8 @@ func TestUsageErrorsHideArguments(t *testing.T) {
 		{"credential", "set", "--password=" + secret, "lab"},
 		{"credential", "set", "--password-stdin=" + secret, "lab"},
 		{"credential", "set", "--user", "u", "-" + secret, "lab"},
+		{"credential", "set", "--address", "u:" + secret + "@host", "lab"},
+		{"credential", "set", "--host-key", secret, "lab"},
 		{"credential", "delete", "lab", secret},
 		{"credential", "list", secret},
 	} {

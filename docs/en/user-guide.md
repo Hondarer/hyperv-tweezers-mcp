@@ -34,13 +34,14 @@ flowchart LR
         P["Windows PowerShell 5.1"]
         H["Hyper-V"]
         T --> W
-        T -->|"vm_exec, copies"| P
+        T -->|"vm_exec, copies (Windows)"| P
         W -->|"WMI"| H
         P -->|"PowerShell Direct"| H
     end
     VM["VM"]
     Agent <-->|"standard input and output (MCP)"| T
     H --> VM
+    T -->|"vm_exec, copies (Linux, SSH)"| VM
 ```
 
 Figure: Structure of tweezers
@@ -56,7 +57,7 @@ Table: Requirements
 | Host | Windows (x64) with Hyper-V enabled |
 | User | Member of Hyper-V Administrators or Administrators |
 | Agent | One that can register MCP servers on standard input and output, running on the same host as `tweezers` |
-| Guest | No condition for the screen and input. Windows only for `vm_exec` and copying files |
+| Guest | No condition for the screen and input. For `vm_exec` and copying files, Windows, or Linux with an SSH server |
 
 Members of Hyper-V Administrators need no elevation. The following command tells whether you are one. `S-1-5-32-578` is the identifier of Hyper-V Administrators.
 
@@ -113,6 +114,21 @@ tweezers credential set my-test-vm
 CodeBlock: Storing an account
 
 The account is kept in Windows Credential Manager, and no tool returns it. Use an account that is valid only in the test VM ([Operations Guide](operations.md#guest-accounts)).
+
+### For a Linux VM
+
+`tweezers` signs in to Linux guests with SSH. Run an SSH server (such as OpenSSH) on port 22 of the guest, and store the account while the VM runs. The command then also gets the key of the server and stores it. From then on, this key shows that the right VM answers.
+
+```shell
+tweezers credential set my-linux-vm
+tweezers credential set --key C:\Users\USER\.ssh\id_ed25519 my-linux-vm
+```
+
+CodeBlock: Storing the account of a Linux VM (with a password and with a private key)
+
+- If the connection goes over the network, the command shows the fingerprint of the key and asks whether it is the same. Run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the screen of the VM, and compare the value that starts with `SHA256:`.
+- With a private key, the password is used only for `sudo`. Leave it empty and press Enter if you do not use `sudo`, or if `sudo` asks for no password.
+- The address is found automatically. If it is not, give an IP address or a host name with `--address`, or [set up a Hyper-V socket](operations.md#setting-up-a-hyper-v-socket).
 
 > [!IMPORTANT]
 > Run this command yourself. Do not write the password in the conversation with the agent.
@@ -252,7 +268,7 @@ Table: Examples of instructions
 | Look at the screen of the VM and tell me what it shows | `vm_screenshot` |
 | Start the VM and wait until the sign-in screen appears | `vm_power`, `vm_wait`, `vm_screenshot` |
 | Start the installer and go through it with the default settings | `vm_key`, `vm_type`, `vm_mouse` |
-| Find out the Windows version and the free space of the VM | `vm_exec` |
+| Find out the version of the operating system and the free space of the VM | `vm_exec` |
 | Copy this installer to the VM, run it, and bring back the log | `vm_copy_to`, `vm_exec`, `vm_copy_from` |
 | Set the memory to 2 GB and check that the VM starts | `vm_configure`, `vm_power`, `vm_wait` |
 | Create a checkpoint, try it, and go back when you are done | `vm_checkpoint_create`, `vm_power`, `vm_checkpoint_apply` |
@@ -290,6 +306,11 @@ Table: Symptoms and remedies
 | The screen in an enhanced session differs from that of the tools | The tools operate the console. Close the enhanced session first ([Limitations](tools.md#limitations)) |
 | `the guest does not offer the shutdown integration service` | Wait until the guest has started |
 | `no account is stored for this VM` | [Store an account](#storing-a-guest-account) |
+| `it is not known yet whether this guest runs Windows or Linux` | Wait until the guest has started. If the error stays, enable the integration service Key-Value Pair Exchange in the settings of the VM |
+| `no SSH server of this guest answered` | Check the SSH server and the firewall in the Linux guest. If the server runs, store its address with `--address`, or [set up a Hyper-V socket](operations.md#setting-up-a-hyper-v-socket) |
+| `its key is not stored` | [Store the account again](#for-a-linux-vm) while the VM runs |
+| `the SSH server has another key than the stored one` | Store the account again only if you know the reason, such as a new installation of Linux. Otherwise find out which computer answered |
+| `the SSH server refused the stored account` | Check the user name and the password or key, and store the account again. After repeated tries, the server may lock you out |
 | `the VM is paused` | Have the agent resume it with `resume` of `vm_power`. This needs `--allow-power` |
 | `file transfer is disabled when elevated` | Join Hyper-V Administrators and use it without elevation ([Requirements](#requirements)) |
 | `the user must also allow the current switch` | Permit the virtual switch of the present connection with `--allow-switch` too |

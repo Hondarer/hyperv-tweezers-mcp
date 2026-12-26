@@ -29,7 +29,7 @@ func (m *manager) Call(_ context.Context, req worker.Request) (*worker.Response,
 
 func manageDeps(m *manager, p policy.Policy) Deps {
 	p.AllowVMs = []string{"lab"}
-	return Deps{Worker: &fake{}, Manage: m, Policy: p, Exec: func(context.Context, worker.VM, string, time.Duration, func()) (*guest.Result, error) {
+	return Deps{Worker: &fake{}, Manage: m, Policy: p, Exec: func(context.Context, worker.VM, guest.Script, func()) (*guest.Result, error) {
 		return nil, errors.New("exec was called")
 	}}
 }
@@ -85,21 +85,30 @@ func TestExec(t *testing.T) {
 	defer l.Close()
 	d := manageDeps(&manager{}, policy.Policy{AllowExec: true})
 	d.Audit = l
-	d.Exec = func(ctx context.Context, vm worker.VM, script string, timeout time.Duration, _ func()) (*guest.Result, error) {
+	d.Exec = func(ctx context.Context, vm worker.VM, s guest.Script, _ func()) (*guest.Result, error) {
 		if vm.ID != labID {
 			t.Errorf("VM = %+v", vm)
 		}
-		if script == "slow" {
-			ctx, cancel := context.WithTimeout(ctx, timeout)
+		if strings.HasPrefix(s.Text, "slow") {
+			ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 			defer cancel()
 			<-ctx.Done()
+			if s.Text == "slow and stuck" {
+				return nil, errors.Join(ctx.Err(), guest.ErrStillRunning)
+			}
 			return nil, ctx.Err()
 		}
-		return &guest.Result{Stdout: "got " + script}, nil
+		return &guest.Result{Stdout: "got " + s.Text, Shell: map[bool]string{true: "bash", false: "powershell"}[s.Sudo]}, nil
 	}
 	cs := connect(t, d)
 	if res, text := call(t, cs, "vm_exec", map[string]any{"vm": "lab", "script": "s3cret"}); res.IsError || !strings.Contains(text, "got s3cret") {
 		t.Errorf("exec: %s", text)
+	}
+	if res, text := call(t, cs, "vm_exec", map[string]any{"vm": "lab", "script": "12", "sudo": true}); res.IsError || !strings.Contains(text, `"shell":"bash"`) {
+		t.Errorf("sudo: %s", text)
+	}
+	if res, text := call(t, cs, "vm_exec", map[string]any{"vm": "lab", "script": "slow and stuck", "timeout_seconds": 1}); !res.IsError || !strings.Contains(text, "1 seconds; the script could not be stopped") {
+		t.Errorf("stuck: %s", text)
 	}
 	start := time.Now()
 	if res, text := call(t, cs, "vm_exec", map[string]any{"vm": "lab", "script": "slow", "timeout_seconds": 1}); !res.IsError || !strings.Contains(text, "1 seconds") || time.Since(start) > 10*time.Second {
@@ -114,7 +123,7 @@ func TestExec(t *testing.T) {
 		}
 	}
 	data, _ := os.ReadFile(path)
-	if strings.Contains(string(data), "s3cret") || !strings.Contains(string(data), "6 bytes") {
+	if strings.Contains(string(data), "s3cret") || !strings.Contains(string(data), "6 bytes") || !strings.Contains(string(data), "2 bytes, sudo") {
 		t.Errorf("audit log: %s", data)
 	}
 

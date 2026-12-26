@@ -187,10 +187,15 @@ internal static class SelfTest
         });
         ok &= Check("guest kernel", () =>
         {
-            static string Item(string data) =>
+            static string Item(string data, string name = "OSPlatformId") =>
                 "<INSTANCE CLASSNAME=\"Msvm_KvpExchangeDataItem\"><PROPERTY NAME=\"Data\" TYPE=\"string\"><VALUE>" + data +
-                "</VALUE></PROPERTY><PROPERTY NAME=\"Name\" TYPE=\"string\"><VALUE>OSPlatformId</VALUE></PROPERTY></INSTANCE>";
-            return HyperV.KernelOf([Item("129")]) == HyperV.Kernel.OpenSource && HyperV.KernelOf([Item("2")]) == HyperV.Kernel.Windows
+                "</VALUE></PROPERTY><PROPERTY NAME=\"Name\" TYPE=\"string\"><VALUE>" + name + "</VALUE></PROPERTY></INSTANCE>";
+            return HyperV.KernelOf([Item("129")]) == HyperV.Kernel.Linux && HyperV.KernelOf([Item("2")]) == HyperV.Kernel.Windows
+                && HyperV.KernelOf([Item("130")]) == HyperV.Kernel.Other
+                && HyperV.KernelOf([Item("7", "OSMajorVersion"), Item("128", "OSVendor")]) == HyperV.Kernel.Linux
+                && HyperV.KernelOf([Item("0", "OSVendor")]) == HyperV.Kernel.Unknown
+                && HyperV.KernelOf([Item("128", "OSVendor"), Item("2")]) == HyperV.Kernel.Windows
+                && HyperV.KernelName(HyperV.Kernel.Linux) == "linux" && HyperV.KernelName(HyperV.Kernel.Unknown) == null
                 && HyperV.KernelOf([Item("0")]) == HyperV.Kernel.Unknown && HyperV.KernelOf([Item("")]) == HyperV.Kernel.Unknown
                 && HyperV.KernelOf([]) == HyperV.Kernel.Unknown;
         });
@@ -208,7 +213,7 @@ internal static class SelfTest
                     return true;
                 }
             }
-            return !Refused(HyperV.Kernel.Windows) && Refused(HyperV.Kernel.OpenSource) && Refused(HyperV.Kernel.Unknown);
+            return !Refused(HyperV.Kernel.Windows) && Refused(HyperV.Kernel.Linux) && Refused(HyperV.Kernel.Other) && Refused(HyperV.Kernel.Unknown);
         });
         ok &= Check("characters", () => HyperV.Characters("aあ😀𠮷").SequenceEqual(["a", "あ", "😀", "𠮷"]));
         ok &= Check("JSON", () =>

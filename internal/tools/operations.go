@@ -82,11 +82,12 @@ type execResult struct {
 	Stderr    string  `json:"stderr,omitempty" jsonschema:"error records and standard error of programs"`
 	Failed    *bool   `json:"failed,omitempty" jsonschema:"the script stopped early, for example with a terminating error"`
 	ExitCode  *int    `json:"exit_code,omitempty" jsonschema:"exit code of exit, or else of the last program that the script ran"`
+	Shell     string  `json:"shell,omitempty" jsonschema:"what ran the script: powershell, bash or sh"`
 	Truncated bool    `json:"truncated,omitempty" jsonschema:"the output was cut"`
 }
 
 func scriptResult(r *guest.Result) execResult {
-	return execResult{Stdout: &r.Stdout, Stderr: r.Stderr, Failed: &r.Failed, ExitCode: r.ExitCode, Truncated: r.Truncated}
+	return execResult{Stdout: &r.Stdout, Stderr: r.Stderr, Failed: &r.Failed, ExitCode: r.ExitCode, Shell: r.Shell, Truncated: r.Truncated}
 }
 
 // operationResult is what any of the operations can return.
@@ -132,7 +133,7 @@ func (d Deps) run(ctx context.Context, req *mcp.CallToolRequest, vm worker.VM, r
 	go func() {
 		out, err := work(workCtx, func(percent int) { d.ops.watch(op, percent) })
 		if err != nil {
-			if cause := context.Cause(workCtx); cause == errStopped || (cause == errCopyStopped && err == context.Canceled) {
+			if cause := context.Cause(workCtx); (cause == errStopped && !errors.Is(err, guest.ErrStillRunning)) || (cause == errCopyStopped && err == context.Canceled) {
 				err = cause
 			}
 			_ = d.record(workCtx, rec, err)

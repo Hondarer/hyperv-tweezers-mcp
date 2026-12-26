@@ -34,13 +34,14 @@ flowchart LR
         P["Windows PowerShell 5.1"]
         H["Hyper-V"]
         T --> W
-        T -->|"vm_exec、転送"| P
+        T -->|"vm_exec、転送 (Windows)"| P
         W -->|"WMI"| H
         P -->|"PowerShell Direct"| H
     end
     VM["VM"]
     Agent <-->|"標準入出力 (MCP)"| T
     H --> VM
+    T -->|"vm_exec、転送 (Linux、SSH)"| VM
 ```
 
 Figure: tweezers の構成
@@ -58,7 +59,7 @@ Table: 必要なもの
 | ホスト | Hyper-V を有効にした Windows (x64) |
 | ユーザー | Hyper-V Administrators か Administrators のメンバー |
 | エージェント | 標準入出力の MCP サーバーを登録できるもの。`tweezers` と同じホストで動かす |
-| ゲスト | 画面と入力の操作には条件なし。`vm_exec` とファイルの転送は Windows だけ |
+| ゲスト | 画面と入力の操作には条件なし。`vm_exec` とファイルの転送は、Windows か、SSH のサーバーが動く Linux |
 
 Hyper-V Administrators のメンバーなら、昇格せずに使えます。入っているかどうかは、次のコマンドで確かめます。`S-1-5-32-578` は Hyper-V Administrators を表す番号です。
 
@@ -115,6 +116,21 @@ tweezers credential set my-test-vm
 CodeBlock: アカウントの登録
 
 アカウントは Windows の資格情報マネージャーに保存し、どのツールからも返しません。テスト用の VM でだけ有効なアカウントを使ってください ([運用ガイド](operations.md#ゲストのアカウント))。
+
+### Linux の VM の場合
+
+Linux ゲストには SSH でサインインします。ゲストのポート 22 で SSH のサーバー (OpenSSH など) を動かし、VM が稼働している間に登録してください。登録のときに、サーバーの鍵も受け取って保存します。次からは、この鍵で、相手がその VM であることを確かめます。
+
+```shell
+tweezers credential set my-linux-vm
+tweezers credential set --key C:\Users\USER\.ssh\id_ed25519 my-linux-vm
+```
+
+CodeBlock: Linux の VM のアカウントの登録 (パスワードと秘密鍵)
+
+- ネットワークを通してつないだ場合は、鍵の要約を表示して、同じかどうかを尋ねます。VM の画面で `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を実行し、表示された `SHA256:` の値と比べてください。
+- 秘密鍵で登録した場合、パスワードは `sudo` だけに使います。`sudo` を使わないか、`sudo` がパスワードを尋ねない設定なら、空のまま Enter を押します。
+- 接続先は自動で探します。見つからない場合は、`--address` で IP アドレスかホスト名を指定するか、[Hyper-V ソケットを設定](operations.md#hyper-v-ソケットの設定) します。
 
 > [!IMPORTANT]
 > このコマンドは自分で実行してください。エージェントとの会話にパスワードを書かないでください。
@@ -254,7 +270,7 @@ Table: 指示の例
 | VM の画面を見て、何が表示されているか教えて | `vm_screenshot` |
 | VM を起動して、サインイン画面が出るまで待って | `vm_power`、`vm_wait`、`vm_screenshot` |
 | インストーラーを起動して、既定の設定で最後まで進めて | `vm_key`、`vm_type`、`vm_mouse` |
-| VM の Windows の版と、空き容量を調べて | `vm_exec` |
+| VM の OS の版と、空き容量を調べて | `vm_exec` |
 | このインストーラーを VM に送って実行し、ログを持ち帰って | `vm_copy_to`、`vm_exec`、`vm_copy_from` |
 | メモリを 2 GB にして、起動するか確かめて | `vm_configure`、`vm_power`、`vm_wait` |
 | チェックポイントを作ってから試して、終わったら元に戻して | `vm_checkpoint_create`、`vm_power`、`vm_checkpoint_apply` |
@@ -292,6 +308,11 @@ Table: 症状と対処
 | 拡張セッションで見ている画面と、ツールの画面が違う | ツールはコンソールを操作する。拡張セッションを閉じてから使う ([制限](tools.md#制限)) |
 | `the guest does not offer the shutdown integration service` と表示される | ゲストの起動が終わるまで待つ |
 | `no account is stored for this VM` と表示される | [アカウントを登録する](#ゲストのアカウントの登録) |
+| `it is not known yet whether this guest runs Windows or Linux` と表示される | ゲストの起動が終わるまで待つ。続く場合は、VM の設定で、統合サービスの「キー値ペア交換」を有効にする |
+| `no SSH server of this guest answered` と表示される | Linux ゲストで、SSH のサーバーとファイアウォールを確かめる。動いている場合は、`--address` で接続先を登録するか、[Hyper-V ソケットを設定する](operations.md#hyper-v-ソケットの設定) |
+| `its key is not stored` と表示される | VM が稼働している間に、[アカウントを登録し直す](#linux-の-vm-の場合) |
+| `the SSH server has another key than the stored one` と表示される | Linux を入れ直したなど、理由が分かる場合だけ登録し直す。分からない場合は、どの機器が応答したかを調べる |
+| `the SSH server refused the stored account` と表示される | ユーザー名と、パスワードか鍵を確かめて登録し直す。繰り返すと、サーバーに締め出される場合がある |
 | `the VM is paused` と表示される | `vm_power` の `resume` で再開させる。`--allow-power` が必要 |
 | `file transfer is disabled when elevated` と表示される | Hyper-V Administrators に入り、昇格せずに使う ([必要なもの](#必要なもの)) |
 | `the user must also allow the current switch` と表示される | 今の接続先の仮想スイッチも `--allow-switch` で許可する |

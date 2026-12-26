@@ -141,11 +141,20 @@ CodeBlock: vm_screenshot の結果の例
 
 ```shell
 tweezers call vm_power vm=my-test-vm action=start
-tweezers call vm_wait vm=my-test-vm until=powershell --field reached
+tweezers call vm_wait vm=my-test-vm until=exec --field reached
 tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_path=C:\Temp\setup.msi
 ```
 
 CodeBlock: 起動を待ってからファイルを送る例
+
+Linux ゲストでは、ゲストのパスを `/` から書き、管理者として実行する場合に `sudo=true` を付けます。
+
+```shell
+tweezers call vm_copy_to vm=my-linux-vm host_path=C:\work\to-vm\app.tar.gz guest_path=/home/user/app.tar.gz
+tweezers call vm_exec vm=my-linux-vm script=@install.sh sudo=true --field stdout
+```
+
+CodeBlock: Linux ゲストにファイルを送り、管理者としてスクリプトを実行する例
 
 ### 長い処理の結果
 
@@ -206,6 +215,7 @@ Table: 検証済みの範囲
 | 50 秒を超える `vm_exec` の番号、終了コード 3、`vm_operation_status` での結果、画像を返すツールの `--field` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows ゲスト、第 2 世代) |
 | `vm_wait` が時間内に届かない場合の終了コード 3 | 検証済 | 自動テスト |
 | `tweezers call` からの `vm_info`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_copy_to`、`vm_copy_from` | 未検証 | 実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
+| Linux ゲストでの `tweezers call` からの `vm_exec` | 未検証 | 同上 |
 | `vm_operation_cancel` | 検証済 | 自動テスト。実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
 | 昇格したセッションの、昇格していないシェルからの利用 | 検証済 | 同上。VM の一覧、画面の取得、画像の保存、許可していない操作の拒否、終了時の画像の削除を確認 |
 

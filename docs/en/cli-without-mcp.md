@@ -141,11 +141,20 @@ If the VM does not reach the state in time, `vm_wait` ends with exit code 3. Rep
 
 ```shell
 tweezers call vm_power vm=my-test-vm action=start
-tweezers call vm_wait vm=my-test-vm until=powershell --field reached
+tweezers call vm_wait vm=my-test-vm until=exec --field reached
 tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_path=C:\Temp\setup.msi
 ```
 
 CodeBlock: Example of waiting for the start and then copying a file
+
+For Linux guests, start the path in the guest with `/`, and add `sudo=true` to run a script as administrator.
+
+```shell
+tweezers call vm_copy_to vm=my-linux-vm host_path=C:\work\to-vm\app.tar.gz guest_path=/home/user/app.tar.gz
+tweezers call vm_exec vm=my-linux-vm script=@install.sh sudo=true --field stdout
+```
+
+CodeBlock: Example of copying a file to a Linux guest and running a script as administrator
 
 ### Results of long operations
 
@@ -206,6 +215,7 @@ Table: Verified scope
 | Number of a `vm_exec` that takes longer than 50 seconds, exit code 3, result with `vm_operation_status`, `--field` of the tools that return an image | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2) |
 | Exit code 3 when `vm_wait` does not reach the state in time | Verified | Automated tests |
 | `vm_info`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_copy_to` and `vm_copy_from` with `tweezers call` | Unverified | On a real machine they were called through MCP ([Tools Reference](tools.md#verified-scope)) |
+| `vm_exec` with `tweezers call` in a Linux guest | Unverified | Same as above |
 | `vm_operation_cancel` | Verified | Automated tests. On a real machine it was called through MCP ([Tools Reference](tools.md#verified-scope)) |
 | Using an elevated session from a shell that is not elevated | Verified | Same as above. Listing VMs, reading the screen, saving images, refusal of what is not permitted, and deletion of the images at the end |
 

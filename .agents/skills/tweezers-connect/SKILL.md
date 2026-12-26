@@ -1,6 +1,6 @@
 ---
 name: tweezers-connect
-description: Set up or check tweezers (an MCP server that operates Hyper-V virtual machines from the Windows host) and prepare the command that registers it with an agent. Use for requests such as "set up tweezers for my test VM", "let the agent operate this Hyper-V VM", "register tweezers with Claude Code", "allow tweezers to run PowerShell in the VM", or "tweezers does not find my VM".
+description: Set up or check tweezers (an MCP server that operates Hyper-V virtual machines from the Windows host) and prepare the command that registers it with an agent. Use for requests such as "set up tweezers for my test VM", "let the agent operate this Hyper-V VM", "register tweezers with Claude Code", "allow tweezers to run commands in the VM", or "tweezers does not find my VM".
 ---
 
 # Preparing a tweezers connection
@@ -68,9 +68,9 @@ Table: Permissions
 | Use the keyboard and mouse | `--allow-input` | The agent can accept UAC prompts, which gives it administrator rights in the VM. |
 | Start and stop the VM | `--allow-power` | Turning off loses unsaved data. |
 | Create, apply and delete checkpoints | `--allow-checkpoint` | Applying one loses the current state of the VM. It needs `--allow-power` too, to stop the VM first. |
-| Run PowerShell in a Windows guest | `--allow-exec` | Scripts run with the rights of the stored account. |
-| Copy files to a Windows guest | `--allow-copy-to DIR` | Close to `--allow-exec`: a file can be placed where the guest runs it. Files of this folder and the folders below it can go to the VM. |
-| Copy files from a Windows guest | `--allow-copy-from DIR` | Files from the VM are placed in this folder. Check them before opening them. |
+| Run scripts in a guest (PowerShell in Windows, bash or sh in Linux) | `--allow-exec` | Scripts run with the rights of the stored account, in Linux also as root if it may use `sudo`. |
+| Copy files to a guest | `--allow-copy-to DIR` | Close to `--allow-exec`: a file can be placed where the guest runs it. Files of this folder and the folders below it can go to the VM. |
+| Copy files from a guest | `--allow-copy-from DIR` | Files from the VM are placed in this folder. Check them before opening them. |
 | Insert and eject ISO files | `--allow-iso DIR` | The ISO files of this folder can be used in the VM. |
 | Change processors or memory | `--max-cpu N`, `--max-memory SIZE` | The VM can use this much of the host. A limit below the present value keeps the tools from returning to it. |
 | Switch the network | `--allow-switch NAME` | The VM can reach the network of this switch. Give both the present switch and the new one. |
@@ -92,6 +92,8 @@ Only for `--allow-exec`, `--allow-copy-to` and `--allow-copy-from`. Ask the user
 ```
 
 Recommend an account that is valid only in this VM. `tweezers credential list` shows the VMs and user names without the passwords.
+
+For a Linux guest, the VM must run and have an SSH server on port 22, because the command also stores the key of that server. If it asks whether the key is the right one, the user compares it with the output of the command that it names, on the screen of the VM. `--key FILE` signs in with a private key instead of a password. See [For a Linux VM](../../../docs/en/user-guide.md#for-a-linux-vm).
 
 ### Prepare the registration
 

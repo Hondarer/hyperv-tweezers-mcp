@@ -56,7 +56,7 @@ internal sealed partial class HyperV
             var kernel = KernelOf(system);
             if (!Ascii.IsValid(text))
                 RequireWindows(kernel);
-            if (kernel == Kernel.OpenSource)
+            if (TakesKeys(kernel))
                 layout = "us";
         }
         if (layout == "")
@@ -85,7 +85,7 @@ internal sealed partial class HyperV
     /// </summary>
     internal static void RequireWindows(Kernel kernel)
     {
-        if (kernel == Kernel.OpenSource)
+        if (TakesKeys(kernel))
             throw new OperationException("this guest takes key presses, which can type ASCII text only");
         if (kernel != Kernel.Windows)
             throw new OperationException("it is not known yet whether this guest runs Windows, so only ASCII text can be typed; wait until the guest has started");
@@ -105,7 +105,18 @@ internal sealed partial class HyperV
         return presses;
     }
 
-    internal enum Kernel { Unknown, Windows, OpenSource }
+    internal enum Kernel { Unknown, Windows, Linux, Other }
+
+    /// <summary>The keyboard drivers of these guests read characters as scan codes.</summary>
+    private static bool TakesKeys(Kernel kernel) => kernel is Kernel.Linux or Kernel.Other;
+
+    internal static string? KernelName(Kernel kernel) => kernel switch
+    {
+        Kernel.Windows => "windows",
+        Kernel.Linux => "linux",
+        Kernel.Other => "other",
+        _ => null,
+    };
 
     private Kernel KernelOf(ManagementObject system)
     {
@@ -116,10 +127,14 @@ internal sealed partial class HyperV
     /// <summary>
     /// Tells as what the kernel of the guest identified itself to Hyper-V. Hyper-V fills in OSPlatformId without a
     /// daemon in the guest: 2 for Windows, 129 for Linux. The top bit means open source. There is no value at first
-    /// after the start.
+    /// after the start, or while the integration service for key-value pairs is disabled.
+    /// Some Ubuntu kernels, such as 7.0.0-30 of the 26.04 installer, leave out the bit for open source in their ID
+    /// (https://bugs.launchpad.net/bugs/2158462). Hyper-V then shows no OSPlatformId but the vendor of the kernel, 128
+    /// for Canonical. Firmware has the vendor 0.
     /// </summary>
     internal static Kernel KernelOf(string[] items)
     {
+        uint vendor = 0;
         foreach (var item in items)
         {
             string? name = null, data = null;
@@ -132,9 +147,11 @@ internal sealed partial class HyperV
                 }
             }
             if (name == "OSPlatformId" && uint.TryParse(data, out uint id))
-                return (id & 0x80) != 0 ? Kernel.OpenSource : id == 2 ? Kernel.Windows : Kernel.Unknown;
+                return id == 129 ? Kernel.Linux : (id & 0x80) != 0 ? Kernel.Other : id == 2 ? Kernel.Windows : Kernel.Unknown;
+            if (name == "OSVendor")
+                uint.TryParse(data, out vendor);
         }
-        return Kernel.Unknown;
+        return vendor >= 128 ? Kernel.Linux : Kernel.Unknown;
     }
 
     private static IEnumerable<(byte Code, string Chars)> Row(byte first, string keys) =>

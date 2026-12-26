@@ -101,7 +101,18 @@ func refused(reply string) error {
 	return fmt.Errorf("the guest could not copy the file: %s", strings.TrimSpace(string(reason)))
 }
 
-func (t Transfer) copy(ctx context.Context, c cred.Credential, watch func(int), script string, idle time.Duration) (result Copied, err error) {
+func (t Transfer) copy(ctx context.Context, c cred.Credential, watch func(int), script string, idle time.Duration) (Copied, error) {
+	return t.withHostFile(ctx, func(f *os.File, size int64, temp string) (Copied, error) {
+		if t.To {
+			temp = filepath.Join(filepath.Dir(t.GuestPath), temp)
+		}
+		return t.stream(ctx, c, script, f, size, watch, idle, temp)
+	})
+}
+
+// withHostFile opens the file on the host and calls stream to copy it. For a copy from the guest, the file gets its name
+// when stream has succeeded. temp is a name for a temporary file.
+func (t Transfer) withHostFile(ctx context.Context, stream func(f *os.File, size int64, temp string) (Copied, error)) (result Copied, err error) {
 	root, err := os.OpenRoot(t.Folder)
 	if err != nil {
 		return result, err
@@ -133,7 +144,6 @@ func (t Transfer) copy(ctx context.Context, c cred.Credential, watch func(int), 
 		if size > t.Limit {
 			return result, tooLarge
 		}
-		temp = filepath.Join(filepath.Dir(t.GuestPath), temp)
 	} else {
 		if info, e := dir.Lstat(name); e == nil {
 			if !info.Mode().IsRegular() {
@@ -159,7 +169,7 @@ func (t Transfer) copy(ctx context.Context, c cred.Credential, watch func(int), 
 			}
 		}()
 	}
-	result, err = t.stream(ctx, c, script, f, size, watch, idle, temp)
+	result, err = stream(f, size, temp)
 	if err != nil || t.To {
 		return result, err
 	}

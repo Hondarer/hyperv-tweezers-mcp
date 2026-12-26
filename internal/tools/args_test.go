@@ -134,8 +134,8 @@ func TestErrorOfTheSDK(t *testing.T) {
 func TestTimeout(t *testing.T) {
 	var got time.Duration
 	d := manageDeps(&manager{}, everything)
-	d.Exec = func(_ context.Context, _ worker.VM, _ string, timeout time.Duration, _ func()) (*guest.Result, error) {
-		got = timeout
+	d.Exec = func(_ context.Context, _ worker.VM, s guest.Script, _ func()) (*guest.Result, error) {
+		got = s.Timeout
 		return &guest.Result{}, nil
 	}
 	cs := connect(t, d)

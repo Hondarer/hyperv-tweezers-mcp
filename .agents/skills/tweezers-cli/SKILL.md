@@ -61,7 +61,7 @@ tweezers call vm_list
 tweezers call vm_screenshot vm=my-test-vm
 tweezers call vm_key vm=my-test-vm key=win+r
 tweezers call vm_type vm=my-test-vm text=@command.txt
-tweezers call vm_wait vm=my-test-vm until=powershell --field reached
+tweezers call vm_wait vm=my-test-vm until=exec --field reached
 tweezers call vm_exec vm=my-test-vm script=@check.ps1 --field stdout
 tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_path=C:\Temp\setup.msi
 ```
@@ -72,6 +72,7 @@ tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_p
 - If a command ends with exit code 3, the operation takes longer than 50 seconds and goes on. Do not repeat the command. Take the number in `operation` from the result and run `tweezers call vm_operation_status operation=NUMBER wait=true` until the exit code is no longer 3. It takes `--field` too.
 - `vm_wait` also ends with exit code 3 when the VM did not reach the state in time. Its result has no `operation`: run the same command again.
 - `vm_copy_to` and `vm_copy_from` work only in the folders in `copy_to` and `copy_from` of `permitted`. Ask the user before you place a file on the host or in the VM that the task does not need.
+- For Linux guests, read `tweezers call tweezers_help topic=linux` before you run scripts or copy files. `sudo=true` runs a script as root.
 - With several sessions, select one with `--session NAME`.
 
 ### Finish

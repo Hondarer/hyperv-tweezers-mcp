@@ -58,7 +58,7 @@ internal/cli/          use from a shell (tools and call)
 internal/cred/         Windows Credential Manager
 internal/doclinks/     checks of the documents (tests only)
 internal/doctor/       diagnosis (shared by the command and the tool)
-internal/guest/        PowerShell Direct (embeds exec.ps1 and copy.ps1)
+internal/guest/        scripts and copies in guests (PowerShell Direct and SSH)
 internal/job/          job object that ends the child processes together
 internal/keys/         reading key names
 internal/policy/       permission checks
@@ -78,7 +78,11 @@ Hyper-V is operated by the .NET program `tweezers-worker.exe`, which uses the ma
 
 The two executables send each other one JSON object per line over standard input and output. Each request gets one response, but a slow operation sends lines such as `{"id":7,"progress":50}` before it. The types in `internal/worker/protocol.go` and `worker/Protocol.cs` must match. After an incompatible change, raise the version in both `protocol.go` and `worker/Program.cs`.
 
-To copy a file, `internal/guest/copy.go` runs `copy.ps1` in the Windows PowerShell 5.1 of the host. The file goes over standard input and output in parts of about 1 MB, each a line of Base64. Each line waits for its answer, so neither side holds a long queue.
+`internal/guest/guests.go` asks `tweezers-worker` for the kernel of the guest, and chooses PowerShell Direct for Windows and SSH for Linux. The layers above do not see the difference.
+
+To copy a file to or from a Windows guest, `internal/guest/copy.go` runs `copy.ps1` in the Windows PowerShell 5.1 of the host. The file goes over standard input and output in parts of about 1 MB, each a line of Base64. Each line waits for its answer, so neither side holds a long queue.
+
+`internal/guest/ssh.go` connects to Linux guests over a Hyper-V socket or TCP. Scripts, paths and passwords all go through standard input. The fixed commands that run in the guest are in `shell.go` (scripts) and `shellcopy.go` (copies), in a form that means the same in every login shell.
 
 ## Design rules
 
@@ -90,6 +94,8 @@ To copy a file, `internal/guest/copy.go` runs `copy.ps1` in the Windows PowerShe
 - **An elevated process copies no files**: files of the host must not be read or written with elevated rights. If it cannot be determined whether the process is elevated, copying is refused too.
 - **Stay in the permitted folders**: copies read and write with `os.Root`. For an ISO, the path of the opened file is asked from Windows and checked. Both keep links from leading outside.
 - **Check first, then give the name**: the receiver of a copy writes under a temporary name and compares the SHA-256 before it renames the file.
+- **Know the other end before sending a password**: SSH signs in only over a Hyper-V socket, or after the server showed the stored key. Each call signs in once. After a refusal, no other way is tried, so that the host is not locked out.
+- **Stop Linux scripts over another connection**: signals of SSH do not reach a script that runs with `sudo`, and closing the connection does not stop a script.
 - **Only the diagnosis tells wrong values of permissions**: that a value of `--allow-vm` was not found is returned only by `tweezers_doctor` and `tweezers doctor`. The other tools and the help do not tell VMs that are not allowed from VMs that do not exist.
 - **List tools that are not permitted too**: the error of a call tells which option is needed. They are left out only if the user adds `--hide-disabled-tools`.
 - **Answer within 50 seconds**: some agents give up after 60. A tool that can take longer does its work with `run` of `internal/tools/operations.go`, which returns a number and lets the work go on.
@@ -138,11 +144,11 @@ Table: What the tests cover
 | `internal/cli` | Permissions and audit log through a session, conversion of arguments, saving images, exit codes, no secrets in errors |
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
-| `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. For copies: equal contents, replacing, the limit, stopping, and deleting temporary files. Scripts run in another process on the host instead of a guest |
+| `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. For copies: equal contents, replacing, the limit, stopping, and deleting temporary files. Scripts run in another process on the host instead of a guest. For SSH, a server for tests is used: the order of the addresses, the check of the server key, the number of sign-ins, what `sudo` receives, and stopping |
 | `internal/policy` | Comparing the names and IDs of VMs, permitting some of the actions, folders, switches and limits |
 | `internal/vmlock` | Waiting for calls of the same process and of another one |
 | `internal/worker` | Communication with `tweezers-worker`, progress lines, order of the requests, time limits, canceled calls, conversion of the screen |
-| `make worker-test` | WMI calls of the published `tweezers-worker.exe`, finding the checkpoint that was created, comparing screens, and handling the configuration and DVD drives |
+| `make worker-test` | WMI calls of the published `tweezers-worker.exe`, telling the kind of the guest, finding the checkpoint that was created, comparing screens, and handling the configuration and DVD drives |
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.
 
@@ -199,7 +205,9 @@ Table: Direct dependencies
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | Official Go SDK for MCP |
 | `github.com/google/jsonschema-go` | Input schemas and checking the arguments. The Go SDK uses it too |
-| `golang.org/x/sys` | Calls of the Windows API (credentials, elevation, paths of files) |
+| `github.com/Microsoft/go-winio` | Connecting to Hyper-V sockets |
+| `golang.org/x/crypto` | SSH connections and reading private keys |
+| `golang.org/x/sys` | Calls of the Windows API (credentials, elevation, paths of files, table of IP addresses) |
 | `golang.org/x/term` | Entering passwords, telling whether there is a terminal |
 | `System.Management` (NuGet) | WMI calls |
 
