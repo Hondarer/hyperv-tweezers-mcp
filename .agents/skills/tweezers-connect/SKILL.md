@@ -69,8 +69,15 @@ Table: Permissions
 | Start and stop the VM | `--allow-power` | Turning off loses unsaved data. |
 | Create, apply and delete checkpoints | `--allow-checkpoint` | Applying one loses the current state of the VM. It needs `--allow-power` too, to stop the VM first. |
 | Run PowerShell in a Windows guest | `--allow-exec` | Scripts run with the rights of the stored account. |
+| Copy files to a Windows guest | `--allow-copy-to DIR` | Close to `--allow-exec`: a file can be placed where the guest runs it. Files of this folder and the folders below it can go to the VM. |
+| Copy files from a Windows guest | `--allow-copy-from DIR` | Files from the VM are placed in this folder. Check them before opening them. |
+| Insert and eject ISO files | `--allow-iso DIR` | The ISO files of this folder can be used in the VM. |
+| Change processors or memory | `--max-cpu N`, `--max-memory SIZE` | The VM can use this much of the host. A limit below the present value keeps the tools from returning to it. |
+| Switch the network | `--allow-switch NAME` | The VM can reach the network of this switch. Give both the present switch and the new one. |
 
-`--allow-power` and `--allow-checkpoint` can permit only some of the actions, for example `--allow-power=start,shutdown` and `--allow-checkpoint=list,create`. The actions are `start`, `shutdown`, `restart` and `turn_off`, and `list`, `create`, `apply` and `delete`. Propose this when the purpose does not need the others. Without a value, the option permits all.
+Recommend empty folders made for this purpose, not a drive or the user folder, and different ones for the two directions. The folders must exist. `--copy-limit SIZE` changes the largest file, 1GB by default.
+
+`--allow-power` and `--allow-checkpoint` can permit only some of the actions, for example `--allow-power=start,shutdown` and `--allow-checkpoint=list,create`. The actions are `start`, `shutdown`, `restart`, `turn_off`, `save`, `pause` and `resume`, and `list`, `create`, `apply` and `delete`. Propose this when the purpose does not need the others. Without a value, the option permits all.
 
 Offer `--hide-disabled-tools` if the agent should not see tools that it cannot use. It then no longer learns from an error which option is missing.
 
@@ -78,7 +85,7 @@ Offer `--audit-log FILE` to record the tool calls. Its folder must exist.
 
 ### Store the account
 
-Only for `--allow-exec`. Ask the user to run this in their own terminal and to tell you when it is done:
+Only for `--allow-exec`, `--allow-copy-to` and `--allow-copy-from`. Ask the user to run this in their own terminal and to tell you when it is done:
 
 ```powershell
 & 'C:\path\to\tweezers.exe' credential set my-test-vm
@@ -100,11 +107,19 @@ Show the output, and run the command or change the file if the user agrees. Keep
 
 If the agent cannot register MCP servers but can run shell commands, use the skill `tweezers-cli` instead.
 
+### Check the options
+
+Run the diagnosis with the agreed options. It changes nothing and does not sign in to the guest. Explain each `error` and `warning` to the user:
+
+```powershell
+& 'C:\path\to\tweezers.exe' doctor --allow-vm my-test-vm --allow-input
+```
+
 ### Check the connection
 
 The agent loads a new server when it starts, so the user may have to start it again. Then:
 
-1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others: `input` and `exec` are true or false, `power` and `checkpoint` list the actions.
+1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others: `input` and `exec` are true or false, `power` and `checkpoint` list the actions, and `copy_to`, `copy_from`, `iso` and `switches` the folders and switches.
 2. If the VM is running, call `vm_screenshot` once.
 3. Read `tweezers_help` before operating the VM.
 

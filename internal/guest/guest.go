@@ -88,7 +88,7 @@ func decode(out []byte) (*Result, error) {
 	return &Result{Stdout: text(r.Stdout), Stderr: text(r.Stderr), Failed: r.Failed, ExitCode: r.ExitCode, Truncated: r.Truncated}, nil
 }
 
-func runPowerShell(ctx context.Context, script, stdin string) ([]byte, error) {
+func powerShell(script string) (*exec.Cmd, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return nil, err
@@ -101,6 +101,14 @@ func runPowerShell(ctx context.Context, script, stdin string) ([]byte, error) {
 		if !strings.HasPrefix(strings.ToUpper(v), "PSMODULEPATH=") {
 			cmd.Env = append(cmd.Env, v)
 		}
+	}
+	return cmd, nil
+}
+
+func runPowerShell(ctx context.Context, script, stdin string) ([]byte, error) {
+	cmd, err := powerShell(script)
+	if err != nil {
+		return nil, err
 	}
 	var out bytes.Buffer
 	cmd.Stdin, cmd.Stdout = strings.NewReader(stdin), &out

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
@@ -116,6 +117,23 @@ func (o options) args() ([]string, error) {
 			argv = append(argv, f.name+"="+strings.Join(f.actions, ","))
 		}
 	}
+	list := func(name string, values []string) {
+		for _, v := range values {
+			argv = append(argv, name, v)
+		}
+	}
+	number := func(name string, n int, unit string) {
+		if n != 0 {
+			argv = append(argv, name, strconv.Itoa(n)+unit)
+		}
+	}
+	list("--allow-copy-to", o.policy.CopyTo)
+	list("--allow-copy-from", o.policy.CopyFrom)
+	number("--copy-limit", o.policy.CopyLimitMB, "MB")
+	list("--allow-iso", o.policy.ISO)
+	number("--max-cpu", o.policy.MaxCPU, "")
+	number("--max-memory", o.policy.MaxMemoryMB, "MB")
+	list("--allow-switch", o.policy.Switches)
 	if o.hide {
 		argv = append(argv, "--hide-disabled-tools")
 	}
@@ -141,7 +159,7 @@ func registration(agent, name, exe string, args []string) (string, error) {
 		for i, w := range words {
 			// Windows PowerShell 5.1 does not pass these to a program unchanged, however they are quoted.
 			if strings.Contains(w, `"`) || strings.Contains(w, " ") && strings.HasSuffix(w, `\`) {
-				return "", errors.New(`PowerShell cannot pass a value with " or with a \ at the end; use the ID of the VM`)
+				return "", errors.New(`PowerShell cannot pass a value with " or with a \ at the end; use the ID of the VM or the switch, or another folder`)
 			}
 			words[i] = quotePowerShell(w)
 		}

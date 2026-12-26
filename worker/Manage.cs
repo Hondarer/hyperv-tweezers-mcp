@@ -21,11 +21,8 @@ internal sealed partial class HyperV
         var clock = Stopwatch.StartNew();
         switch (action)
         {
-            case "start":
-                RequestState(vm, StateRunning, clock, timeoutMs);
-                break;
-            case "turn_off":
-                RequestState(vm, StateOff, clock, timeoutMs);
+            case "start" or "turn_off" or "save" or "pause" or "resume":
+                RequestState(vm, action, clock, timeoutMs);
                 break;
             case "shutdown":
                 AskGuest(vm, "InitiateShutdown");
@@ -39,10 +36,29 @@ internal sealed partial class HyperV
         }
     }
 
-    private void RequestState(string vm, ushort state, Stopwatch clock, int timeoutMs)
+    internal static ushort PowerTarget(string action, ushort current)
+    {
+        if (current == StatePaused && action == "start")
+            throw new OperationException("the VM is paused. Use vm_power resume");
+        return action switch
+        {
+            "start" => StateRunning,
+            "turn_off" => StateOff,
+            "save" when current is StateRunning or StatePaused => StateSaved,
+            "pause" when current == StateRunning => StatePaused,
+            "resume" when current == StatePaused => StateRunning,
+            "save" => throw new OperationException("save requires a running or paused VM"),
+            "pause" => throw new OperationException("pause requires a running VM"),
+            _ => throw new OperationException("resume requires a paused VM"),
+        };
+    }
+
+    private void RequestState(string vm, string action, Stopwatch clock, int timeoutMs)
     {
         using var system = System(vm);
-        if ((ushort)system["EnabledState"] == state)
+        var current = (ushort)system["EnabledState"];
+        ushort state = PowerTarget(action, current);
+        if (current == state)
             throw new OperationException($"the VM is already {StateName(state)}");
         CallJob(system, "RequestStateChange", clock, timeoutMs, ("RequestedState", state));
         WaitForState(vm, state, clock, timeoutMs);
@@ -239,7 +255,7 @@ internal sealed partial class HyperV
                     throw new OperationException($"{method} failed: {((string?)job["ErrorDescription"])?.Trim()}");
             }
             if (clock.ElapsedMilliseconds >= timeoutMs)
-                throw new OperationException($"{method} is still running in Hyper-V; check its result before trying again");
+                throw new OperationException($"{method} is still running in Hyper-V; check its result before trying again") { JobPending = true };
             Thread.Sleep(200);
         }
     }

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-26 19:31:02 JST
+最終更新日時: 2026-12-26 21:33:12 JST
 最終更新エージェント: claude code / セッション ID: df56df41-802d-4112-bb30-6d51568a626b
 稼働 OS: Windows
 上流文書: `261226-advisory-adoption-overview.md`、`261226-advisory-adoption-discussion.md` (削除あり)
@@ -25,11 +25,11 @@
 | [LADR-007](#ladr-007-入力と画面取得の排他) | 入力と画面取得の排他 | 2026-12-26 | [Q-008](261226-advisory-adoption-discussion.md#q-008-入力から画面取得までの排他) |
 | [LADR-008](#ladr-008-操作ログの失敗と呼び出しの番号) | 操作ログの失敗と呼び出しの番号 | 2026-12-26 | [Q-009](261226-advisory-adoption-discussion.md#q-009-操作ログへの失敗の記録) |
 | [LADR-009](#ladr-009-vm_exec-の出力と待ち時間) | vm_exec の出力と待ち時間 | 2026-12-26 | [Q-010](261226-advisory-adoption-discussion.md#q-010-vm_exec-の出力の上限)、[Q-011](261226-advisory-adoption-discussion.md#q-011-待ち時間の-0-の扱い) |
-| [LADR-010](#ladr-010-ファイル転送) | ファイル転送 | 2026-12-26 | [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向)、[Q-015](261226-advisory-adoption-discussion.md#q-015-ファイル転送の方式)、[Q-016](261226-advisory-adoption-discussion.md#q-016-昇格時のファイル転送) |
+| [LADR-010](#ladr-010-ファイル転送) | ファイル転送 | 2026-12-26 | [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向)、[Q-015](261226-advisory-adoption-discussion.md#q-015-ファイル転送の方式)、[Q-016](261226-advisory-adoption-discussion.md#q-016-昇格時のファイル転送)、[Q-053](261226-advisory-adoption-discussion.md#q-053-ホストのファイルの指定方法)、[Q-054](261226-advisory-adoption-discussion.md#q-054-ファイル転送の単位)、[Q-055](261226-advisory-adoption-discussion.md#q-055-ファイル転送の大きさの上限) |
 | [LADR-011](#ladr-011-vm-の情報と状態の待機) | VM の情報と状態の待機 | 2026-12-26 | [Q-017](261226-advisory-adoption-discussion.md#q-017-vm-の詳細情報)、[Q-018](261226-advisory-adoption-discussion.md#q-018-状態の待機) |
 | [LADR-012](#ladr-012-許可の書き方) | 許可の書き方 | 2026-12-26 | [Q-019](261226-advisory-adoption-discussion.md#q-019-許可の細分化) |
 | [LADR-013](#ladr-013-画面の待機と領域ドラッグ) | 画面の待機と領域、ドラッグ | 2026-12-26 | [Q-020](261226-advisory-adoption-discussion.md#q-020-画面の変化の待機)、[Q-021](261226-advisory-adoption-discussion.md#q-021-マウスのドラッグ)、[Q-029](261226-advisory-adoption-discussion.md#q-029-画面の部分取得と縮小) |
-| [LADR-014](#ladr-014-iso電源構成ネットワーク) | ISO、電源、構成、ネットワーク | 2026-12-26 | [Q-022](261226-advisory-adoption-discussion.md#q-022-iso-の接続)、[Q-023](261226-advisory-adoption-discussion.md#q-023-電源操作の追加)、[Q-025](261226-advisory-adoption-discussion.md#q-025-cpu-とメモリの変更)、[Q-026](261226-advisory-adoption-discussion.md#q-026-ネットワークの接続と切断) |
+| [LADR-014](#ladr-014-iso電源構成ネットワーク) | ISO、電源、構成、ネットワーク | 2026-12-26 | [Q-022](261226-advisory-adoption-discussion.md#q-022-iso-の接続)、[Q-023](261226-advisory-adoption-discussion.md#q-023-電源操作の追加)、[Q-025](261226-advisory-adoption-discussion.md#q-025-cpu-とメモリの変更)、[Q-026](261226-advisory-adoption-discussion.md#q-026-ネットワークの接続と切断)、[Q-056](261226-advisory-adoption-discussion.md#q-056-接続済みの-iso-の扱い)、[Q-057](261226-advisory-adoption-discussion.md#q-057-dvd-ドライブがない-vm)、[Q-058](261226-advisory-adoption-discussion.md#q-058-cpu-とメモリを元に戻す方法)、[Q-059](261226-advisory-adoption-discussion.md#q-059-動的メモリの-vm-のメモリの変更)、[Q-060](261226-advisory-adoption-discussion.md#q-060-許可していないスイッチからの切断) |
 | [LADR-015](#ladr-015-長い処理の照会) | 長い処理の照会 | 2026-12-26 | [Q-024](261226-advisory-adoption-discussion.md#q-024-長い処理の状態の照会)、[Q-047](261226-advisory-adoption-discussion.md#q-047-長い処理の返し方)、[Q-051](261226-advisory-adoption-discussion.md#q-051-シェルでの長い処理の待ち方)、[Q-052](261226-advisory-adoption-discussion.md#q-052-番号を返した後の-vm_exec-の中止) |
 | [LADR-016](#ladr-016-linux-ゲストでのコマンド実行) | Linux ゲストでのコマンド実行 | 2026-12-26 | [Q-030](261226-advisory-adoption-discussion.md#q-030-linux-ゲストでのコマンド実行)、[Q-049](261226-advisory-adoption-discussion.md#q-049-linux-ゲストへの-ssh-の経路) |
 | [LADR-017](#ladr-017-入力スキーマ結果ツールの一覧注釈) | 入力スキーマ、結果、ツールの一覧、注釈 | 2026-12-26 | [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約)、[Q-033](261226-advisory-adoption-discussion.md#q-033-構造化した結果)、[Q-034](261226-advisory-adoption-discussion.md#q-034-使えないツールの非表示)、[Q-035](261226-advisory-adoption-discussion.md#q-035-openworldhint-の見直し)、[Q-050](261226-advisory-adoption-discussion.md#q-050-画像を返すツールの-json-の置き場所) |
@@ -281,12 +281,16 @@
 ### 得られた事実
 
 - [PowerShell Direct](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/powershell-direct) は、両方向のコピーに対応しています。
+- テスト用の VM での速さは、16 MB で、配布が 3.3〜5.1[MB/秒]、回収が 4.3〜7.9[MB/秒] でした。
 
 ### 決定
 
 - `vm_copy_to` と `vm_copy_from` を実装し、別々に許可します。
 - Go がファイルを読み書きし、内容を分割して PowerShell Direct に流します。
 - 昇格している場合は、両方向とも断ります。
+- ホストのファイルは、許可したフォルダーの中の絶対パスで指定します。フォルダーのパスは `permitted` で伝えます。
+- 1 回に転送するのは、ファイル 1 つだけです。
+- 大きさの上限は、既定を 1 GB とし、起動オプションで変えられるようにします。
 
 ### 経緯
 
@@ -295,6 +299,9 @@
 | 2026-12-26 17:48 | [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向) | A: 配布 (`vm_copy_to`) と回収 (`vm_copy_from`) の両方を実装し、別々に許可する | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-015](261226-advisory-adoption-discussion.md#q-015-ファイル転送の方式) | A: Go がファイルを読み書きし、内容を分割して PowerShell Direct に流す | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-016](261226-advisory-adoption-discussion.md#q-016-昇格時のファイル転送) | A: 昇格している場合は、両方向とも断り、Hyper-V Administrators への参加を案内する | なし | 新規に決定 |
+| 2026-12-26 20:48 | [Q-053](261226-advisory-adoption-discussion.md#q-053-ホストのファイルの指定方法) | A: ホストの絶対パスで指定する。許可したフォルダーのパスを `permitted` で伝える | なし | 決定を補足 |
+| 2026-12-26 20:48 | [Q-054](261226-advisory-adoption-discussion.md#q-054-ファイル転送の単位) | A: ファイル 1 つだけ。フォルダーは zip にまとめて送るように案内する | なし | 決定を補足 |
+| 2026-12-26 20:48 | [Q-055](261226-advisory-adoption-discussion.md#q-055-ファイル転送の大きさの上限) | B: 既定を 1 GB とし、起動オプションで変えられるようにする | なし | 決定を補足 |
 
 ## LADR-011 VM の情報と状態の待機
 
@@ -308,6 +315,7 @@
 ### 得られた事実
 
 - Codex CLI のツールの時間の上限は、既定で 60[秒] です。
+- 再起動の途中のゲストは、正しいアカウントでのサインインも拒否します。誤ったパスワードとは区別できません。テスト用の VM で確かめました。
 
 ### 決定
 
@@ -383,6 +391,7 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 ### 得られた事実
 
 - 現在の `vm_power` は、起動、シャットダウン、再起動、電源断、リセットに対応しています。
+- 状態の値は、保存が 6、一時停止が 9、再開が 2 です。テスト用の VM で確かめました。
 
 ### 決定
 
@@ -390,6 +399,11 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 - 保存、一時停止、再開を加えます。
 - 起動オプションの上限の中で、CPU とメモリを変えられるようにします。
 - 許可したスイッチの間で、接続を切り替えられるようにします。
+- 接続済みの ISO は、許可したフォルダーのものだけを入れ替えたり外したりします。
+- DVD ドライブがない VM には、ドライブを加えます。ISO を外した後も残します。
+- CPU とメモリは、変える前の値を結果と操作ログに残し、同じツールで戻します。
+- メモリは、起動時、最小、最大の値と、固定か動的かを変えられます。
+- 許可していないスイッチに接続された VM では、切断と切り替えを断ります。
 
 ### 経緯
 
@@ -399,6 +413,11 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 | 2026-12-26 17:48 | [Q-023](261226-advisory-adoption-discussion.md#q-023-電源操作の追加) | B: 保存、一時停止、再開を加える | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-025](261226-advisory-adoption-discussion.md#q-025-cpu-とメモリの変更) | B: 上限を起動オプションで決めて実装する | なし | 新規に決定 |
 | 2026-12-26 17:48 | [Q-026](261226-advisory-adoption-discussion.md#q-026-ネットワークの接続と切断) | B: 許可したスイッチの間で、自由に切り替えられるようにする | なし | 新規に決定 |
+| 2026-12-26 20:48 | [Q-056](261226-advisory-adoption-discussion.md#q-056-接続済みの-iso-の扱い) | A: 許可したフォルダーの ISO だけを、入れ替えたり外したりできる。ほかの ISO が接続されていれば断る | なし | 決定を補足 |
+| 2026-12-26 20:48 | [Q-057](261226-advisory-adoption-discussion.md#q-057-dvd-ドライブがない-vm) | B: 加える。ISO を外した後も、ドライブは残す | なし | 決定を補足 |
+| 2026-12-26 20:48 | [Q-058](261226-advisory-adoption-discussion.md#q-058-cpu-とメモリを元に戻す方法) | A: 変える前の値を結果と操作ログに残し、同じツールで戻す | なし | 決定を補足 |
+| 2026-12-26 20:48 | [Q-059](261226-advisory-adoption-discussion.md#q-059-動的メモリの-vm-のメモリの変更) | A: 起動時、最小、最大の 3 つを別々に指定できる。固定か動的かは変えない | 固定か動的かも変更可能としたらどうか。 | 決定を補足 |
+| 2026-12-26 20:48 | [Q-060](261226-advisory-adoption-discussion.md#q-060-許可していないスイッチからの切断) | A: 断る。元のスイッチも許可すれば、切断と再接続ができると案内する | なし | 決定を補足 |
 
 ## LADR-015 長い処理の照会
 

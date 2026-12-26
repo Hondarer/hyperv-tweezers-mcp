@@ -22,12 +22,12 @@ import (
 var helpFS embed.FS
 
 // helpTopics lists the topics in display order. Each one is a file in help/ and an MCP resource.
-var helpTopics = []string{"overview", "input", "power", "exec", "policy", "limits", "shell"}
+var helpTopics = []string{"overview", "input", "power", "exec", "files", "wait", "configure", "policy", "limits", "shell"}
 
 const helpResourcePrefix = "tweezers://help/"
 
 type helpIn struct {
-	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, policy, limits or shell"`
+	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, files, wait, configure, policy, limits or shell"`
 }
 
 func (d Deps) addHelp(s *server) {
@@ -96,6 +96,10 @@ func (d Deps) settings() string {
 		{"power", false, p.Power, policy.PowerActions},
 		{"checkpoint", false, p.Checkpoint, policy.CheckpointActions},
 		{"exec", p.Exec, nil, nil},
+		{"copy-to", len(p.CopyTo) != 0, nil, nil},
+		{"copy-from", len(p.CopyFrom) != 0, nil, nil},
+		{"iso", len(p.ISO) != 0, nil, nil},
+		{"switch", len(p.Switches) != 0, nil, nil},
 	} {
 		state := "not permitted"
 		if o.all || len(o.known) != 0 && len(o.permitted) == len(o.known) {
@@ -105,6 +109,18 @@ func (d Deps) settings() string {
 		}
 		row(fmt.Sprintf("`--allow-%s`", o.name), "%s", state)
 	}
+	most := func(option string, n int, unit string) {
+		if n == 0 {
+			row(option, "not permitted")
+		} else {
+			row(option, "up to %d%s", n, unit)
+		}
+	}
+	most("`--max-cpu`", p.MaxCPU, " processors")
+	most("`--max-memory`", p.MaxMemoryMB, " MB")
+	if len(p.CopyTo)+len(p.CopyFrom) != 0 {
+		row("Copied file", "up to %d MB", p.CopyLimitMB)
+	}
 	if d.HideDisabled {
 		row("Tools that are not permitted", "not in the list of tools (`--hide-disabled-tools`)")
 	}
@@ -112,10 +128,10 @@ func (d Deps) settings() string {
 	row("Text per `vm_type` call", "%d characters", maxText)
 	row("Wheel steps per `vm_mouse` call", "%d", maxScroll)
 	row("Wait for a still screen", "up to %d seconds", timeoutMs/1000)
-	row("Answer of a call of `vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` or `vm_exec`", "within %d seconds, with a number for `vm_operation_status` if the operation goes on", int(answerWithin.Seconds()))
+	row("Answer of a call that may take long (topic `overview`)", "within %d seconds, with a number for `vm_operation_status` if the operation goes on", int(answerWithin.Seconds()))
 	row("Results for `vm_operation_status`", "kept for %d minutes, the newest %d", int(keepResults.Minutes()), maxResults)
 	row("Operations that go on at the same time", "%d", maxUnfinished)
-	row("Power or checkpoint operation", "up to %d seconds", manageTimeoutMs/1000)
+	row("Operation on power, checkpoints or settings", "up to %d seconds", manageTimeoutMs/1000)
 	row("Name of a checkpoint", "%d characters", maxName)
 	row("Script of `vm_exec`", "%d bytes", maxScript)
 	row("Time limit of `vm_exec`", "%d seconds by default, up to %d", defaultExecSeconds, maxExecSeconds)

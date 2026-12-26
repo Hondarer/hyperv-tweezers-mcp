@@ -19,6 +19,12 @@ import (
 // The time that the request itself may wait is added to it.
 const callTimeout = 60 * time.Second
 
+// ErrStart means the worker could not be started or did not pass the protocol check.
+var ErrStart = errors.New("start the worker")
+
+// ErrProtocol identifies a failed version check without inspecting worker error text.
+var ErrProtocol = errors.New("the protocol versions differ; use tweezers and tweezers-worker from the same release")
+
 // Client starts the worker on the first call and again after it ended.
 type Client struct {
 	path    string
@@ -103,15 +109,15 @@ func (c *Client) process() (*process, error) {
 	}
 	p, err := start(c.path, c.args)
 	if err != nil {
-		return nil, fmt.Errorf("start the worker: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrStart, err)
 	}
 	res, err := p.call(Request{Op: "hello"}, c.timeout)
 	if err == nil && (res.Hello == nil || res.Hello.Protocol != ProtocolVersion) {
-		err = errors.New("the protocol versions differ; use tweezers and tweezers-worker from the same release")
+		err = ErrProtocol
 	}
 	if err != nil {
 		p.kill()
-		return nil, fmt.Errorf("start the worker: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrStart, err)
 	}
 	c.proc = p
 	return p, nil

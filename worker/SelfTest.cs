@@ -1,5 +1,6 @@
 using System.Management;
 using System.Text.Json;
+using System.Xml.Linq;
 
 namespace Tweezers.Worker;
 
@@ -32,6 +33,114 @@ internal static class SelfTest
             var pixels = HyperV.Pixels([0, 0, 0, 8, 1, 2, 3, 4], 2, 1);
             var a = new Screen { Width = 2, Height = 1, Rgb565 = pixels };
             return pixels is [1, 2, 3, 4] && HyperV.SameScreen(a, a);
+        });
+        ok &= Check("screen changes", () =>
+        {
+            var a = new Screen { Width = 10, Height = 10, Rgb565 = new byte[200] };
+            var b = new Screen { Width = 10, Height = 10, Rgb565 = new byte[200] };
+            var region = new Region { X = 8, Y = 8, Width = 12, Height = 12 };
+            HyperV.CheckRegion(region, 20, 20);
+            Array.Fill(b.Rgb565, (byte)1);
+            for (int i = 96; i < 100; i++)
+                b.Rgb565[2 * i] = b.Rgb565[2 * i + 1] = 0;
+            if (HyperV.SameScreen(a, b) || !HyperV.SameScreen(a, b, region))
+                return false;
+            b.Rgb565[193] = 1;
+            var frame = new HyperV.Frame(20, 20, a);
+            return !HyperV.SameScreen(a, b, region) && !HyperV.SameFrame(frame, frame with { Width = 21 }, null)
+                && Refused(() => HyperV.CheckRegion(region, 19, 20))
+                && Refused(() => HyperV.CheckRegion(region, 20, 19))
+                && Refused(() => HyperV.CheckRegion(new Region { X = int.MaxValue, Width = 2, Height = 1 }, 20, 20))
+                && Refused(() => HyperV.CheckRegion(new Region(), 20, 20));
+        });
+        ok &= Check("screen IDs", () =>
+        {
+            string vm = Guid.NewGuid().ToString();
+            var worker = new HyperV();
+            var frame = new HyperV.Frame(2, 2, new Screen());
+            var ids = Enumerable.Range(0, 9).Select(_ => worker.Remember(vm, frame)).ToArray();
+            var next = new HyperV();
+            return ids.Distinct().Count() == 9 && !ids.Contains(next.Remember(vm, frame))
+                && ids.Skip(1).All(id => worker.Previous(vm.ToUpperInvariant(), id) == frame)
+                && Refused(() => worker.Previous(vm, ids[0]), "new screenshot")
+                && Refused(() => worker.Previous(Guid.NewGuid().ToString(), ids[8]), "new screenshot")
+                && Refused(() => next.Previous(vm, ids[8]), "new screenshot");
+        });
+        ok &= Check("mouse bounds", () =>
+        {
+            HyperV.CheckPoint(0, 9, 10, 10);
+            return Refused(() => HyperV.CheckPoint(-1, 0, 10, 10)) && Refused(() => HyperV.CheckPoint(10, 0, 10, 10))
+                && Refused(() => HyperV.CheckPoint(0, -1, 10, 10)) && Refused(() => HyperV.CheckPoint(0, 10, 10, 10));
+        });
+        ok &= Check("power states", () =>
+        {
+            foreach (ushort state in new ushort[] { 2, 3, 6, 9, 10 })
+            {
+                if (Refused(() => HyperV.PowerTarget("pause", state)) != (state != 2)
+                    || Refused(() => HyperV.PowerTarget("resume", state)) != (state != 9)
+                    || Refused(() => HyperV.PowerTarget("save", state)) != (state is not (2 or 9)))
+                    return false;
+            }
+            return HyperV.PowerTarget("save", 9) == 6 && HyperV.PowerTarget("pause", 2) == 9
+                && HyperV.PowerTarget("resume", 9) == 2 && Refused(() => HyperV.PowerTarget("start", 9), "resume");
+        });
+        ok &= Check("devices", () =>
+        {
+            HyperV.Expect(null, null);
+            HyperV.Expect("same", "same");
+            foreach (ushort state in new ushort[] { 2, 3, 9 })
+                HyperV.CheckDeviceState(state);
+            return Refused(() => HyperV.Expect(null, "new")) && Refused(() => HyperV.Expect("old", null))
+                && Refused(() => HyperV.Expect("old", "new")) && Refused(() => HyperV.CheckDeviceState(6))
+                && Refused(() => HyperV.CheckDeviceState(10)) && Refused(() => HyperV.SlotCount(1, 2), "turn off")
+                && HyperV.SlotCount(1, 3) == 2 && HyperV.SlotCount(2, 2) == 64;
+        });
+        ok &= Check("configuration", () =>
+        {
+            var m = new MemoryInfo { Mode = "static", StartupMb = 512, MinimumMb = 512, MaximumMb = 512 };
+            HyperV.CheckConfiguration(3, 2, m);
+            m.MinimumMb = 256;
+            if (!Refused(() => HyperV.CheckConfiguration(3, 0, m)))
+                return false;
+            m.Mode = "dynamic";
+            HyperV.CheckConfiguration(3, 0, m);
+            m.MinimumMb = 255;
+            if (!Refused(() => HyperV.CheckConfiguration(3, 0, m)))
+                return false;
+            m.MinimumMb = 514;
+            return Refused(() => HyperV.CheckConfiguration(3, 0, m)) && Refused(() => HyperV.CheckConfiguration(3, 0, null))
+                && Refused(() => HyperV.CheckConfiguration(2, 1, null)) && Refused(() => HyperV.CheckConfiguration(9, 1, null))
+                && Refused(() => HyperV.CheckConfiguration(6, 1, null));
+        });
+        ok &= Check("restart time", () =>
+        {
+            var worker = new HyperV();
+            var end = new DateTime(2026, 1, 1, 0, 0, 10, DateTimeKind.Utc);
+            return worker.Started("vm", end, 9001) == "2026-01-01T00:00:00Z"
+                && worker.Started("vm", end.AddSeconds(1), 9999) == "2026-01-01T00:00:00Z"
+                && worker.Started("vm", end.AddSeconds(2), 1000) == "2026-01-01T00:00:11Z";
+        });
+        ok &= Check("VM information", () =>
+        {
+            static string Property(string name, string data) => $"<PROPERTY NAME='{name}'><VALUE>{data}</VALUE></PROPERTY>";
+            static string Item(string name, string data) => $"<INSTANCE>{Property("Name", name)}{Property("Data", data)}</INSTANCE>";
+            var info = new Info();
+            HyperV.ReadField(info, "memory", () => throw new ManagementException());
+            HyperV.ReadField(info, "guest", () => info.Guest = HyperV.Guest([Item("OSName", "Test"),
+                Item("NetworkAddressIPv4", "192.0.2.1;192.0.2.2;"), Item("NetworkAddressIPv6", "::1")]));
+            var disk = HyperV.VirtualDisk(XElement.Parse($"<INSTANCE>{Property("Type", "4")}{Property("MaxInternalSize", "4294967296")}</INSTANCE>"),
+                XElement.Parse($"<INSTANCE>{Property("FileSize", "123")}</INSTANCE>"));
+            return HyperV.Heartbeat([2, 12]) == "ok" && HyperV.Heartbeat([12]) == "no_contact" && HyperV.Heartbeat([6]) == "error"
+                && info.Unavailable is ["memory"] && info.Guest is { OsName: "Test", Addresses: ["192.0.2.1", "192.0.2.2", "::1"] }
+                && disk is { Type: "differencing", MaxBytes: 4294967296, FileBytes: 123 };
+        });
+        ok &= Check("stage 3 JSON", () =>
+        {
+            var r = JsonSerializer.Deserialize("""{"op":"screen_changed","since":"a","region":{"x":2,"y":4,"width":50,"height":60}}""", ProtocolJson.Default.Request);
+            var response = new Response { Changed = false, Info = new Info { State = "off", Unavailable = ["dvds"] } };
+            var line = JsonSerializer.Serialize(response, ProtocolJson.Default.Response);
+            return r is { Since: "a", Region: { X: 2, Y: 4, Width: 50, Height: 60 } }
+                && JsonSerializer.Deserialize(line, ProtocolJson.Default.Response) is { Changed: false, Info: { State: "off", Unavailable: ["dvds"] } };
         });
         ok &= Check("embedded instance", () =>
         {
@@ -111,6 +220,19 @@ internal static class SelfTest
                 && request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82, Scancode: 53, Slow: true } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
         });
         return ok ? 0 : 1;
+    }
+
+    private static bool Refused(Action action, string message = "")
+    {
+        try
+        {
+            action();
+            return false;
+        }
+        catch (OperationException e)
+        {
+            return e.Message.Contains(message);
+        }
     }
 
     private static bool Check(string name, Func<bool> test)

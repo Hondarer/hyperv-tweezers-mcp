@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-26 20:09:01 JST
+最終更新日時: 2026-12-26 21:33:12 JST
 最終更新エージェント: claude code / セッション ID: df56df41-802d-4112-bb30-6d51568a626b
 稼働 OS: Windows
 上流文書: `261226-advisory-adoption-overview.md`、`261226-advisory-adoption-design.md`、`261226-advisory-adoption-discussion.md`、`261226-advisory-adoption-lightadr.md` (削除あり)
@@ -15,7 +15,7 @@
 
 案件名: アドバイザリの実装可否  
 作成日: 2026-12-26  
-整理状態: 整理済み (段階 2 の時点。段階 3 以降も追記します)
+整理状態: 整理済み (段階 3 の時点。段階 4 以降も追記します)
 
 ## 残課題一覧
 

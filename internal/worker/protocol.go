@@ -4,7 +4,7 @@
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 5
+const ProtocolVersion = 6
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
@@ -23,7 +23,21 @@ type Request struct {
 	Y          int      `json:"y,omitempty"`
 	Delta      int      `json:"delta,omitempty"`
 	SettleMs   int      `json:"settleMs,omitempty"`
-	TimeoutMs  int      `json:"timeoutMs,omitempty"`
+	ToX        int      `json:"toX,omitempty"` // end of a drag
+	ToY        int      `json:"toY,omitempty"`
+	Since      string   `json:"since,omitempty"`  // Screen.ID of the screen to compare with
+	Region     *Region  `json:"region,omitempty"` // part of the screen that is compared; the whole screen without it
+
+	// Expect is what the device holds according to the caller: the path of the ISO or the ID of the switch, or empty.
+	// The worker refuses a change when the device holds something else by now.
+	Device string `json:"device,omitempty"` // ID of a DVD drive or a network adapter; for dvd empty adds a drive
+	Expect string `json:"expect,omitempty"`
+	Path   string `json:"path,omitempty"`   // of the ISO to insert; empty ejects
+	Switch string `json:"switch,omitempty"` // ID of the switch to connect to; empty disconnects
+
+	CPU       int     `json:"cpu,omitempty"`    // 0 leaves the processors as they are
+	Memory    *Memory `json:"memory,omitempty"` // all settings, also those that stay
+	TimeoutMs int     `json:"timeoutMs,omitempty"`
 
 	// Watch is called with -1 when the request is sent after it waited for its turn, and with the percentage each
 	// time that Hyper-V reports a higher one. It must not block. Calls can come after Call returned for a canceled ctx.
@@ -40,6 +54,98 @@ type Response struct {
 	Screen      *Screen      `json:"screen"`
 	Typed       string       `json:"typed"` // "characters", or the layout whose keys were pressed
 	Checkpoints []Checkpoint `json:"checkpoints"`
+	Changed     *bool        `json:"changed"`
+	Status      *Status      `json:"status"`
+	Info        *Info        `json:"info"`
+	Switches    []Switch     `json:"switches"`
+}
+
+// Region is a part of the screen in pixels.
+type Region struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// Status is what tells whether a VM is ready. It is quick to read.
+type Status struct {
+	State     string `json:"state"`
+	Heartbeat string `json:"heartbeat"`         // ok, no_contact, error, off (not running, or the service is disabled)
+	Started   string `json:"started,omitempty"` // RFC 3339 with seconds; only while the VM runs or is paused
+	Uptime    int64  `json:"uptimeSeconds,omitempty"`
+}
+
+// Info describes a VM. Unavailable names the fields of it that could not be read.
+type Info struct {
+	Status
+	Generation  int         `json:"generation"`
+	Version     string      `json:"version"`
+	CPU         int         `json:"cpu"`
+	Memory      Memory      `json:"memory"`
+	Assigned    int         `json:"assignedMemoryMb"` // now, while the VM runs
+	Services    []Service   `json:"services"`
+	Networks    []Network   `json:"networks"`
+	Disks       []Disk      `json:"disks"`
+	DVDs        []DVD       `json:"dvds"`
+	Checkpoints Checkpoints `json:"checkpoints"`
+	Guest       *Guest      `json:"guest"`
+	Unavailable []string    `json:"unavailable"`
+}
+
+// Memory holds the memory settings. With static memory all three sizes are the same.
+type Memory struct {
+	Mode      string `json:"mode"` // dynamic or static
+	StartupMB int    `json:"startupMb"`
+	MinimumMB int    `json:"minimumMb"`
+	MaximumMB int    `json:"maximumMb"`
+}
+
+// Service is an integration service.
+type Service struct {
+	Name    string `json:"name"` // heartbeat, shutdown, time, key_value, vss or guest_service
+	Enabled bool   `json:"enabled"`
+}
+
+// Network is a network adapter.
+type Network struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	SwitchID   string `json:"switchId"` // empty when it is not connected
+	SwitchName string `json:"switchName"`
+}
+
+// Disk is a virtual hard disk or a disk of the host. Its path stays in the worker.
+type Disk struct {
+	Type      string `json:"type"` // fixed, dynamic, differencing or physical
+	MaxBytes  int64  `json:"maxBytes"`
+	FileBytes int64  `json:"fileBytes"`
+}
+
+// DVD is a DVD drive. The path is for the policy: an agent sees it only when its folder is allowed.
+type DVD struct {
+	ID   string `json:"id"`
+	Path string `json:"path"` // empty when the drive is empty
+}
+
+// Checkpoints tells how Hyper-V makes checkpoints of a VM.
+type Checkpoints struct {
+	Type      string `json:"type"` // disabled, production, production_only or standard
+	Automatic bool   `json:"automatic"`
+}
+
+// Guest is what the guest reports about itself. A program in the guest can change it.
+type Guest struct {
+	OSName       string   `json:"osName"`
+	OSVersion    string   `json:"osVersion"`
+	ComputerName string   `json:"computerName"`
+	Addresses    []string `json:"addresses"`
+}
+
+// Switch is a virtual switch of the host.
+type Switch struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Hello is the answer to the first request.
@@ -69,5 +175,6 @@ type Screen struct {
 	Width   int    `json:"width"`
 	Height  int    `json:"height"`
 	Settled bool   `json:"settled"`
+	ID      string `json:"id"` // for Request.Since; the worker keeps the newest screens
 	RGB565  []byte `json:"rgb565"`
 }

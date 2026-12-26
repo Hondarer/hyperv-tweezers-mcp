@@ -41,7 +41,7 @@ exit codes:
   0  success, or help was printed
   1  the tool reported an error, or its result could not be stored
   2  wrong usage; no tool was called
-  3  the operation goes on; ask vm_operation_status for its result (call)
+  3  vm_wait timed out, or an operation goes on (call)
   4  no session, or the connection to it was lost
   5  interrupted
 `
@@ -383,7 +383,7 @@ func (c callCommand) print(res *mcp.CallToolResult) (int, error) {
 		return ExitFailure, errors.New(strings.Join(texts, "\n"))
 	}
 	code := ExitOK
-	if state := object["state"]; state == "running" || state == "waiting" {
+	if object["reached"] == false || object["operation"] != nil && (object["state"] == "running" || object["state"] == "waiting") {
 		code = ExitUnfinished
 	}
 

@@ -26,7 +26,7 @@ const (
 	progressSteps = 10 // notifications while a call waits as long as it may
 )
 
-// operation is a power, checkpoint or vm_exec call, which may take longer than an agent waits for an answer.
+// An operation may take longer than an agent waits for an answer.
 type operation struct {
 	id     string // the same as audit.Record.Call
 	vm     string // its name; rec holds what the agent passed, which may be the ID
@@ -37,7 +37,7 @@ type operation struct {
 
 	// The mutex of operations guards the rest.
 	begun   bool // it is no longer waiting for its turn
-	percent *int // as reported by Hyper-V
+	percent *int // reported by Hyper-V or calculated from bytes copied
 	kept    bool // its number was returned
 	ended   time.Time
 	out     operationResult
@@ -62,7 +62,7 @@ type operationOut struct {
 	State     string `json:"state" jsonschema:"done, running, or waiting (for its turn; it has not started)"`
 	Operation string `json:"operation,omitempty" jsonschema:"number for vm_operation_status and vm_operation_cancel, when the operation goes on"`
 	Elapsed   *int   `json:"elapsed_seconds,omitempty" jsonschema:"seconds since the call"`
-	Percent   *int   `json:"percent,omitempty" jsonschema:"how much is done according to Hyper-V; does not tell the time that is left"`
+	Percent   *int   `json:"percent,omitempty" jsonschema:"how much is done; does not tell the time that is left"`
 	Message   string `json:"message,omitempty"`
 }
 
@@ -95,7 +95,10 @@ type operationResult struct {
 	Tool        string              `json:"tool,omitempty" jsonschema:"the tool that started the operation"`
 	VM          string              `json:"vm,omitempty"`
 	Checkpoints []worker.Checkpoint `json:"checkpoints,omitempty" jsonschema:"for vm_checkpoint_create"`
+	Started     string              `json:"started,omitempty"`
+	changeResult
 	execResult
+	copyResult
 }
 
 // room returns an error when too many operations go on already.
@@ -129,7 +132,7 @@ func (d Deps) run(ctx context.Context, req *mcp.CallToolRequest, vm worker.VM, r
 	go func() {
 		out, err := work(workCtx, func(percent int) { d.ops.watch(op, percent) })
 		if err != nil {
-			if cause := context.Cause(workCtx); errors.Is(cause, errStopped) {
+			if cause := context.Cause(workCtx); cause == errStopped || (cause == errCopyStopped && err == context.Canceled) {
 				err = cause
 			}
 			_ = d.record(workCtx, rec, err)
@@ -195,6 +198,9 @@ func (o *operations) describe(op *operation) string {
 	case !op.begun:
 		return "waiting for its turn"
 	case op.percent != nil:
+		if op.rec.Tool == "vm_copy_to" || op.rec.Tool == "vm_copy_from" {
+			return fmt.Sprintf("copying: %d%%", *op.percent)
+		}
 		return fmt.Sprintf("running in Hyper-V: %d%%", *op.percent)
 	}
 	return "running"
@@ -253,6 +259,7 @@ func (o *operations) answer(op *operation, keep bool) (operationResult, error) {
 var (
 	errUnknownOperation = fmt.Errorf("this operation is not known; results are kept for %d minutes and only while the server or the session runs", int(keepResults.Minutes()))
 	errStopped          = errors.New("the script was stopped by vm_operation_cancel; programs that it started may still run")
+	errCopyStopped      = errors.New("the copy was stopped by vm_operation_cancel")
 	errEnded            = errors.New("the operation has ended already; vm_operation_status returns its result")
 )
 
@@ -280,7 +287,7 @@ func (d Deps) addOperations(s *server) {
 	}, d.operationStatus)
 	addTool(s, &mcp.Tool{
 		Name:        "vm_operation_cancel",
-		Description: "Stop a script of vm_exec that goes on after its call was answered. Power and checkpoint operations cannot be stopped.",
+		Description: "Stop a script or file copy that goes on after its call was answered.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)},
 	}, d.operationCancel)
 }
@@ -320,7 +327,7 @@ func (d Deps) operationStatus(ctx context.Context, req *mcp.CallToolRequest, in 
 }
 
 type cancelIn struct {
-	Operation string `json:"operation" jsonschema:"number from the result of vm_exec"`
+	Operation string `json:"operation" jsonschema:"number from vm_exec, vm_copy_to or vm_copy_from"`
 }
 
 type cancelOut struct {
@@ -328,26 +335,42 @@ type cancelOut struct {
 }
 
 func (d Deps) operationCancel(ctx context.Context, _ *mcp.CallToolRequest, in cancelIn) (*mcp.CallToolResult, cancelOut, error) {
+	stop := errStopped
 	op, rec, err := d.admitOperation(ctx, "vm_operation_cancel", in.Operation, func(op *operation) error {
-		switch {
-		case op.rec.Tool != "vm_exec":
-			return errors.New("only vm_exec can be stopped; Hyper-V completes what it was asked to do")
-		case d.ops.finished(op):
+		var need policy.Permission
+		switch op.rec.Tool {
+		case "vm_exec":
+			need = policy.Exec
+		case "vm_copy_to":
+			need, stop = policy.CopyTo, errCopyStopped
+		case "vm_copy_from":
+			need, stop = policy.CopyFrom, errCopyStopped
+		default:
+			return errors.New("only vm_exec, vm_copy_to and vm_copy_from can be stopped")
+		}
+		if d.ops.finished(op) {
 			return errEnded
 		}
-		return d.Policy.Check(policy.Exec)
+		return d.Policy.Check(need)
 	})
 	if err != nil {
 		return nil, cancelOut{}, err
 	}
-	op.cancel(errStopped)
+	op.cancel(stop)
 	select {
 	case <-op.done:
 	case <-ctx.Done():
 		return nil, cancelOut{}, ctx.Err()
 	}
-	if _, err := d.ops.answer(op, false); !errors.Is(err, errStopped) {
+	_, err = d.ops.answer(op, false)
+	if !errors.Is(err, stop) {
 		return nil, cancelOut{}, d.record(ctx, rec, errEnded) // it ended just before
+	}
+	if stop == errCopyStopped {
+		if err != stop {
+			return nil, cancelOut{}, d.record(ctx, rec, err)
+		}
+		return nil, cancelOut{"The copy was stopped."}, nil
 	}
 	return nil, cancelOut{"The script was stopped. Programs that it started may still run."}, nil
 }

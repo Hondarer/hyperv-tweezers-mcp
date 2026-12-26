@@ -3,14 +3,15 @@
 ## Screen
 
 - `vm_screenshot` returns the screen as an image, with its size in pixels as text. The VM must be running.
-- A second text holds the same as JSON: `width`, `height`, and `settled`, which is `false` if the screen was still changing.
+- A second text holds the same as JSON: `width`, `height`, `image` (the number of the image), and `settled`, which is `false` if the screen was still changing.
 - Set `wait` to `true` to wait until the screen stops changing. If it keeps changing, the image is returned anyway and the text says so.
-- The input tools wait in the same way and return the screen, so a separate `vm_screenshot` after an input is rarely needed. If something takes longer, such as a program that starts slowly, call `vm_screenshot` again.
+- The input tools wait in the same way and return the screen, so a separate `vm_screenshot` after an input is rarely needed. If something takes longer, such as a program that starts slowly, call `vm_screenshot` with `changed_since` set to the `image` of the last result. It waits until the screen changes (topic `wait`).
+- To read small text, get only a part of the screen with `x`, `y`, `width` and `height`. `region` in the result tells its place.
 - Calls of the input tools for the same VM run one at a time, each with the screen after it. The returned screen does not show the input of another call, but people and programs in the VM can still change it.
 
 ## Coordinates
 
-`x` and `y` count pixels from the top left corner of the screen, starting at 0. If you see a scaled image, convert the position to the size stated in the text. A position outside the screen is an error.
+`x` and `y` count pixels from the top left corner of the screen, starting at 0. If you see a scaled image, convert the position to the size stated in the text. A position outside the screen is an error. In an image of a region, add the `x` and `y` of the region.
 
 ## Text
 
@@ -51,7 +52,7 @@ Linux guests receive key presses, not characters, and only ASCII text can be typ
 
 ## Mouse
 
-`vm_mouse` moves the pointer to a pixel and then does `action`: `move`, `click`, `double_click`, `right_click` or `scroll`. For `scroll`, set `scroll` to the number of wheel steps: positive is up, negative is down. Dragging is not provided.
+`vm_mouse` moves the pointer to a pixel and then does `action`: `move`, `click`, `double_click`, `right_click`, `scroll` or `drag`. For `scroll`, set `scroll` to the number of wheel steps: positive is up, negative is down. `drag` presses the left button at `x` and `y`, moves to `to_x` and `to_y`, and releases it there.
 
 ## Sign-in screen
 

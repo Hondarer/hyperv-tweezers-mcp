@@ -34,7 +34,7 @@ flowchart LR
         P["Windows PowerShell 5.1"]
         H["Hyper-V"]
         T --> W
-        T -->|"vm_exec"| P
+        T -->|"vm_exec, copies"| P
         W -->|"WMI"| H
         P -->|"PowerShell Direct"| H
     end
@@ -56,7 +56,7 @@ Table: Requirements
 | Host | Windows (x64) with Hyper-V enabled |
 | User | Member of Hyper-V Administrators or Administrators |
 | Agent | One that can register MCP servers on standard input and output, running on the same host as `tweezers` |
-| Guest | No condition for the screen and input. Windows only for `vm_exec` |
+| Guest | No condition for the screen and input. Windows only for `vm_exec` and copying files |
 
 Members of Hyper-V Administrators need no elevation. The following command tells whether you are one. `S-1-5-32-578` is the identifier of Hyper-V Administrators.
 
@@ -104,7 +104,7 @@ The executables are not signed. To build them from source, see the [Development 
 
 ## Storing a guest account
 
-This is needed only for `vm_exec`. Run the following on the host once per VM. It asks for the user name and the password.
+This is needed only for `vm_exec` and copying files. Run the following on the host once per VM. It asks for the user name and the password.
 
 ```shell
 tweezers credential set my-test-vm
@@ -151,7 +151,10 @@ To let it use the read-only tools without approval, write the following in the s
   "permissions": {
     "allow": [
       "mcp__tweezers__tweezers_help",
+      "mcp__tweezers__tweezers_doctor",
       "mcp__tweezers__vm_list",
+      "mcp__tweezers__vm_info",
+      "mcp__tweezers__vm_wait",
       "mcp__tweezers__vm_screenshot",
       "mcp__tweezers__vm_checkpoint_list",
       "mcp__tweezers__vm_operation_status"
@@ -247,9 +250,11 @@ Table: Examples of instructions
 | Example | Tools mainly used |
 | --- | --- |
 | Look at the screen of the VM and tell me what it shows | `vm_screenshot` |
-| Start the VM and wait until the sign-in screen appears | `vm_power`, `vm_screenshot` |
+| Start the VM and wait until the sign-in screen appears | `vm_power`, `vm_wait`, `vm_screenshot` |
 | Start the installer and go through it with the default settings | `vm_key`, `vm_type`, `vm_mouse` |
 | Find out the Windows version and the free space of the VM | `vm_exec` |
+| Copy this installer to the VM, run it, and bring back the log | `vm_copy_to`, `vm_exec`, `vm_copy_from` |
+| Set the memory to 2 GB and check that the VM starts | `vm_configure`, `vm_power`, `vm_wait` |
 | Create a checkpoint, try it, and go back when you are done | `vm_checkpoint_create`, `vm_power`, `vm_checkpoint_apply` |
 
 - **Leave to `vm_exec` what a command can do**: the output comes back as text, which is more reliable than reading a screen.
@@ -259,6 +264,16 @@ Table: Examples of instructions
 The agent is told to accept only UAC prompts of programs that it started itself. It asks you about any other prompt.
 
 ## Troubleshooting
+
+First run `tweezers doctor` with the options of the registration. It checks the executables, the rights, the VMs, the folders and the accounts, and prints the problems and their remedies. It changes nothing.
+
+```shell
+C:\path\to\tweezers.exe doctor --allow-vm my-test-vm --allow-input
+```
+
+CodeBlock: Checking the settings and the environment
+
+If the agent can use the tools, you can also tell it: "Check with tweezers_doctor."
 
 Table: Symptoms and remedies
 
@@ -275,6 +290,9 @@ Table: Symptoms and remedies
 | The screen in an enhanced session differs from that of the tools | The tools operate the console. Close the enhanced session first ([Limitations](tools.md#limitations)) |
 | `the guest does not offer the shutdown integration service` | Wait until the guest has started |
 | `no account is stored for this VM` | [Store an account](#storing-a-guest-account) |
+| `the VM is paused` | Have the agent resume it with `resume` of `vm_power`. This needs `--allow-power` |
+| `file transfer is disabled when elevated` | Join Hyper-V Administrators and use it without elevation ([Requirements](#requirements)) |
+| `the user must also allow the current switch` | Permit the virtual switch of the present connection with `--allow-switch` too |
 
 ## Verified scope
 

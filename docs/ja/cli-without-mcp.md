@@ -135,6 +135,18 @@ CodeBlock: vm_screenshot の結果の例
 
 成功か失敗かは [終了コード](reference.md#終了コード) で分かります。ツールのエラーは標準エラーに表示します。`vm_exec` のスクリプトの成否は、結果の `failed` と `exit_code` で確かめます。
 
+### 待機の結果
+
+`vm_wait` は、時間内にその状態にならなければ、終了コード 3 で終わります。0 か 1 になるまで繰り返します。番号は返らないので、同じコマンドをもう一度実行します。
+
+```shell
+tweezers call vm_power vm=my-test-vm action=start
+tweezers call vm_wait vm=my-test-vm until=powershell --field reached
+tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_path=C:\Temp\setup.msi
+```
+
+CodeBlock: 起動を待ってからファイルを送る例
+
 ### 長い処理の結果
 
 50[秒] を超える処理は、[番号を返して続きます](tools.md#長い処理)。この場合は、番号を含む JSON を表示し、終了コード 3 で終わります。結果は、番号を使って受け取ります。
@@ -148,7 +160,7 @@ CodeBlock: 長い処理の番号と結果を受け取る例
 
 - 処理が続いている間は、`vm_operation_status` も終了コード 3 で終わります。0 か 1 になるまで繰り返します。
 - `--field` で選んだ値がまだない場合は、標準出力に何も表示せず、結果の JSON を標準エラーに表示して、終了コード 3 で終わります。空の出力と区別するためです。
-- 番号と結果は、セッションが終わると失われます。動いている `vm_exec` は中止されます。
+- 番号と結果は、セッションが終わると失われます。動いている `vm_exec` と転送は中止されます。
 
 ## 秘密の扱い
 
@@ -158,7 +170,7 @@ CodeBlock: 長い処理の番号と結果を受け取る例
 
 ## 昇格した端末
 
-Hyper-V Administrators に入っていない場合は、管理者として開いた端末でセッションを開始します。エージェントは昇格する必要がありません。
+Hyper-V Administrators に入っていない場合は、管理者として開いた端末でセッションを開始します。エージェントは昇格する必要がありません。昇格したセッションでは、ファイルの転送は使えません。
 
 > [!WARNING]
 > 昇格したセッションが動いている間は、同じユーザーとして動くすべてのプログラムが、許可した VM を昇格なしで操作できます。できれば [Hyper-V Administrators に入り](user-guide.md#必要なもの)、昇格せずに使ってください。
@@ -176,7 +188,7 @@ Table: 症状と対処
 | `is running already` と表示される | 動いているセッションを使うか、`tweezers session stop` で終了させる |
 | `is not taken from the command line` と表示される | `text` と `script` を、`@FILE`、`@-`、`--json` のいずれかで渡す |
 | `other users can use` と表示される | `TWEEZERS_SESSION_DIR` に、本人だけが使えるフォルダーを指定する |
-| 終了コード 3 で終わる | 処理は続いている。[番号を使って結果を受け取る](#長い処理の結果) |
+| 終了コード 3 で終わる | 処理は続いている。[番号を使って結果を受け取る](#長い処理の結果)。`vm_wait` では [もう一度待つ](#待機の結果) |
 | `vm_exec` の日本語の結果が文字化けする | PowerShell で `[Console]::OutputEncoding = [Text.Encoding]::UTF8` を実行してから呼び出す |
 
 ツールのエラーの対処は [利用ガイド](user-guide.md#トラブルシューティング) を参照してください。
@@ -190,8 +202,10 @@ Table: 検証済みの範囲
 | 引数の変換と検査、結果の表示、画像の保存と削除、終了コード | 検証済 | 自動テスト |
 | 許可の確認と操作ログが、MCP で使う場合と同じであること | 検証済 | 自動テスト |
 | セッションの開始と、Ctrl+C、端末を閉じる操作、`session stop` での終了 | 検証済 | Windows 11 で実行して確認 |
-| VM の操作 (`vm_operation_status` と `vm_operation_cancel` を除くすべてのツール。`@FILE`、`@-`、`--json`、`--image` を含む) | 検証済 | 実機 (Windows 11 ホスト、昇格なし。Windows 11 ゲスト、第 2 世代)。入力はサインイン画面で確認 |
+| VM の操作 (`vm_list`、`vm_screenshot`、`vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_exec`。`@FILE`、`@-`、`--json`、`--image` を含む) | 検証済 | 実機 (Windows 11 ホスト、昇格なし。Windows 11 ゲスト、第 2 世代)。入力はサインイン画面で確認 |
 | 50 秒を超える `vm_exec` の番号、終了コード 3、`vm_operation_status` での結果、画像を返すツールの `--field` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows ゲスト、第 2 世代) |
+| `vm_wait` が時間内に届かない場合の終了コード 3 | 検証済 | 自動テスト |
+| `tweezers call` からの `vm_info`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_copy_to`、`vm_copy_from` | 未検証 | 実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
 | `vm_operation_cancel` | 検証済 | 自動テスト。実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
 | 昇格したセッションの、昇格していないシェルからの利用 | 検証済 | 同上。VM の一覧、画面の取得、画像の保存、許可していない操作の拒否、終了時の画像の削除を確認 |
 

@@ -12,10 +12,14 @@
 - [ツール一覧](#ツール一覧)
 - [使い方の案内](#使い方の案内)
 - [画面と入力](#画面と入力)
+- [状態と待機](#状態と待機)
 - [電源](#電源)
 - [チェックポイント](#チェックポイント)
+- [構成の変更](#構成の変更)
 - [ゲストでのコマンド実行](#ゲストでのコマンド実行)
+- [ファイルの転送](#ファイルの転送)
 - [長い処理の照会と中止](#長い処理の照会と中止)
+- [診断](#診断)
 - [検証済みの範囲](#検証済みの範囲)
 - [制限](#制限)
 
@@ -37,7 +41,7 @@ Table: 結果の形式
 
 | 形式 | ツール |
 | --- | --- |
-| JSON。`structuredContent` と `content` のテキストの両方に入る | `vm_list`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_exec`、`vm_operation_status`、`vm_operation_cancel` |
+| JSON。`structuredContent` と `content` のテキストの両方に入る | `vm_list`、`vm_info`、`vm_wait`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_exec`、`vm_copy_to`、`vm_copy_from`、`vm_operation_status`、`vm_operation_cancel`、`tweezers_doctor` |
 | JSON と、結果を書いたテキスト。JSON は `structuredContent` に入る | `vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete` |
 | 画面。大きさを書いたテキスト、JSON のテキスト、PNG の画像の順に `content` に入る | `vm_screenshot`、`vm_type`、`vm_key`、`vm_mouse` |
 | Markdown のテキスト | `tweezers_help` |
@@ -51,8 +55,11 @@ Table: 画面を返すツールの JSON
 | `vm` | VM の名前 |
 | `sent` | 入力のツールで `true`。入力を送ったことを示す |
 | `typed` | `vm_type` で、文字として送った場合は `characters`、キーを押した場合は配列 (`us`、`jp`) |
-| `width`、`height` | 画面の大きさ (ピクセル) |
+| `width`、`height` | 画面全体の大きさ (ピクセル) |
+| `image` | 画像の番号。[次の変化を待つ](#次の変化を待つ) ときに使う |
 | `settled` | [画面の変化を待った](#画面の変化を待つ) 場合に、変化が止まったか |
+| `changed` | `vm_screenshot` で `changed_since` を指定した場合に、画面が変わったか |
+| `region` | `vm_screenshot` で領域を指定した場合の、`x`、`y`、`width`、`height` |
 | `screen_error` | 入力の後に画面を取得できなかった理由 |
 
 該当しないフィールドは省略します。
@@ -69,7 +76,13 @@ Table: 画面を返すツールの JSON
 
 ### 長い処理
 
-`vm_power`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_exec` は、呼び出しから 50[秒] 以内に応答します。応答を待つ時間に上限があるエージェントでも、結果を受け取れるようにするためです。50[秒] には、順番を待つ時間も含みます。終わらなかった場合は、処理を続けたまま番号を返します。
+次のツールは、呼び出しから 50[秒] 以内に応答します。
+
+- `vm_power`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete`
+- `vm_dvd`、`vm_configure`、`vm_network`
+- `vm_exec`、`vm_copy_to`、`vm_copy_from`
+
+応答を待つ時間に上限があるエージェントでも、結果を受け取れるようにするためです。50[秒] には、順番を待つ時間も含みます。終わらなかった場合は、処理を続けたまま番号を返します。
 
 ```mermaid
 sequenceDiagram
@@ -94,8 +107,8 @@ Table: 長い処理のツールに共通の JSON
 | `state` | `done` (終わった)、`running` (実行中)、`waiting` (順番を待っていて、まだ始まっていない) |
 | `operation` | 終わっていない処理の番号。[操作ログ](reference.md#操作ログ) の `call` と同じ値 |
 | `elapsed_seconds` | 終わっていない場合に、呼び出しからの秒数 |
-| `percent` | 終わっていない場合に、Hyper-V が報告した処理の割合。分からなければ省略する |
-| `message` | 結果か、次にすることの説明。`vm_exec` と `vm_checkpoint_create` が終わった場合は省略する |
+| `percent` | 終わっていない場合に、処理の割合。転送では送った量から計算し、ほかは Hyper-V の報告による。分からなければ省略する |
+| `message` | 結果か、次にすることの説明。終わった処理がほかのフィールドで結果を返す場合は省略する |
 
 ```json
 {
@@ -109,13 +122,13 @@ Table: 長い処理のツールに共通の JSON
 CodeBlock: 番号を返すときの結果の例
 
 - 結果は [vm_operation_status](#vm_operation_status) で受け取ります。元のツールを呼び直すと、同じ操作を 2 回行うことになります。
-- 番号を返した後は、呼び出しや接続が終わっても処理を続けます。`tweezers` かセッションが終わると、番号と結果は失われ、動いている `vm_exec` は中止されます。Hyper-V の処理は最後まで進みます。
-- 番号を返す前に呼び出しを取り消すと、`vm_exec` は中止します。電源とチェックポイントの操作は、Hyper-V に要求した後なら最後まで進みます。
+- 番号を返した後は、呼び出しや接続が終わっても処理を続けます。`tweezers` かセッションが終わると、番号と結果は失われ、動いている `vm_exec` と転送は中止されます。Hyper-V の処理は最後まで進みます。
+- 番号を返す前に呼び出しを取り消すと、`vm_exec` と転送は中止します。電源、チェックポイント、構成の操作は、Hyper-V に要求した後なら最後まで進みます。
 - 番号を返した処理のうち、終わっていないものは 20 件までです。20 件ある間は、新しい長い処理を断ります。
 
 #### 進捗の通知
 
-呼び出しに `progressToken` を付けたエージェントには、待っている間、5[秒] ごとに MCP の進捗の通知を送ります。`progress` は経過した秒数です。`message` に、順番を待っているか実行中かと、分かる場合は `running in Hyper-V: 50%` のように割合を書きます。割合は一度に大きく変わることがあり、残り時間の目安にはなりません。
+呼び出しに `progressToken` を付けたエージェントには、待っている間、5[秒] ごとに MCP の進捗の通知を送ります。`progress` は経過した秒数です。`message` に、順番を待っているか実行中かと、分かる場合は `running in Hyper-V: 50%` や `copying: 50%` のように割合を書きます。割合は一度に大きく変わることがあり、残り時間の目安にはなりません。
 
 ### 画面の変化を待つ
 
@@ -123,11 +136,19 @@ CodeBlock: 番号を返すときの結果の例
 
 入力を送れたものの画面を取得できなかった場合は、エラーではなく、`The input was sent, but the screen could not be read` で始まるテキストを返します。同じ入力を繰り返さないためです。
 
+#### 次の変化を待つ
+
+画面を返すツールは、JSON の `image` に画像の番号を入れます。この番号を `vm_screenshot` の `changed_since` に渡すと、その画像から画面が変わり、変化が止まるまで待ちます。時間のかかる処理の終わりを、画面で待つ場合に使います。操作の後の画像の番号を渡せば、呼び出しの間に起きた変化も見つけられます。
+
+- 時間内に変わらなければ、`changed` を `false` にして、その時点の画面を返します。
+- 点滅するカーソルのような、ごく小さな変化は無視します。
+- 番号は、新しいものから 8 枚まで使えます。知らない番号はエラーになるので、画像を取得し直します。
+
 ### 入力の順番
 
 `vm_type`、`vm_key`、`vm_mouse` は、同じ VM への入力を 1 つずつ行います。1 つの入力が画面を返すまで、次の入力は待ちます。そのため、返された画面に、別の呼び出しの入力は混ざりません。同じユーザーの別の `tweezers` からの入力も、順番を待ちます。
 
-`vm_screenshot`、`vm_exec`、電源とチェックポイントの操作は、この順番を待ちません。
+`vm_screenshot`、`vm_exec`、転送、電源、チェックポイント、構成の操作は、この順番を待ちません。
 
 ### ツールの注釈
 
@@ -137,10 +158,10 @@ Table: ツールの注釈
 
 | 注釈 | ツール |
 | --- | --- |
-| `readOnlyHint: true` | `tweezers_help`、`vm_list`、`vm_screenshot`、`vm_checkpoint_list`、`vm_operation_status` |
+| `readOnlyHint: true` | `tweezers_help`、`tweezers_doctor`、`vm_list`、`vm_info`、`vm_wait`、`vm_screenshot`、`vm_checkpoint_list`、`vm_operation_status` |
 | `destructiveHint: false` | `vm_checkpoint_create` |
-| `destructiveHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_exec`、`vm_operation_cancel` |
-| `openWorldHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_exec`。ゲストの中から、ほかの機器やサービスに作用する場合がある |
+| `destructiveHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_exec`、`vm_copy_to`、`vm_copy_from`、`vm_operation_cancel` |
+| `openWorldHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_exec`、`vm_network`。ゲストの中から、ほかの機器やサービスに作用する場合がある |
 
 ## ツール一覧
 
@@ -152,18 +173,26 @@ Table: ツール一覧
 | --- | --- | --- |
 | `tweezers_help` | 使い方の案内を返す | なし |
 | `vm_list` | 許可された VM の一覧と状態を返す | なし |
-| `vm_screenshot` | 画面を画像で返す | なし |
+| `vm_info` | VM の状態と構成を返す | なし |
+| `vm_wait` | VM が指定した状態になるまで待つ | なし |
+| `vm_screenshot` | 画面を画像で返す。画面の変化を待つ | なし |
 | `vm_type` | 文字列を入力する | `--allow-input` |
 | `vm_key` | キー、またはキーの組み合わせを押す | `--allow-input` |
-| `vm_mouse` | マウスの移動、クリック、スクロールをする | `--allow-input` |
-| `vm_power` | 起動、シャットダウン、再起動、電源断をする | `--allow-power` |
+| `vm_mouse` | マウスの移動、クリック、スクロール、ドラッグをする | `--allow-input` |
+| `vm_power` | 起動、シャットダウン、再起動、電源断、保存、一時停止、再開をする | `--allow-power` |
 | `vm_checkpoint_list` | チェックポイントの一覧を返す | `--allow-checkpoint` |
 | `vm_checkpoint_create` | チェックポイントを作る | `--allow-checkpoint` |
 | `vm_checkpoint_apply` | チェックポイントの状態に戻す | `--allow-checkpoint` |
 | `vm_checkpoint_delete` | `tweezers` が作ったチェックポイントを削除する | `--allow-checkpoint` |
+| `vm_dvd` | ISO ファイルを接続し、取り外す | `--allow-iso` |
+| `vm_configure` | 仮想プロセッサの数とメモリを変える | `--max-cpu`、`--max-memory` |
+| `vm_network` | ネットワーク アダプターの接続先を変える | `--allow-switch` |
 | `vm_exec` | Windows ゲストで PowerShell のスクリプトを実行する | `--allow-exec` |
+| `vm_copy_to` | ホストのファイルを Windows ゲストに送る | `--allow-copy-to` |
+| `vm_copy_from` | Windows ゲストのファイルをホストに受け取る | `--allow-copy-from` |
 | `vm_operation_status` | 長い処理の状態か結果を返す | なし |
-| `vm_operation_cancel` | 長い処理になった `vm_exec` を中止する | `--allow-exec` |
+| `vm_operation_cancel` | 長い処理になった `vm_exec` か転送を中止する | 元のツールのオプション |
+| `tweezers_doctor` | 設定と環境の問題を調べる | なし |
 
 `--allow-power` と `--allow-checkpoint` は、[操作を選んで許可](reference.md#操作を選ぶ許可) できます。
 
@@ -187,8 +216,12 @@ Table: 話題
 | `input` | 画面と座標、文字列、キー、マウス、Linux ゲスト、サインイン画面、UAC のプロンプト |
 | `power` | 電源の操作とチェックポイント |
 | `exec` | Windows ゲストでの PowerShell の実行 |
+| `files` | Windows ゲストとのファイルの転送 |
+| `wait` | VM の状態、状態と画面の変化の待機、診断 |
+| `configure` | ISO、仮想プロセッサ、メモリ、ネットワーク |
 | `policy` | 許可の範囲と、拒否されたときの対応 |
 | `limits` | 上限値と、できないこと |
+| `shell` | MCP を使えないエージェントのための `tweezers call` |
 
 `overview` と `limits` の先頭には、版、許可された操作、上限値の表が付きます。`--allow-vm` に指定した名前は表示しません。
 
@@ -204,7 +237,18 @@ Table: vm_list の結果
 | --- | --- |
 | `vms` | VM の配列。各要素は `id`、`name`、`state` |
 | `hidden` | ホストにある、許可されていない VM の数 |
-| `permitted` | 画面の取得のほかに許可された操作。`input` と `exec` は真偽値、`power` と `checkpoint` は許可された操作の配列 |
+| `permitted` | 画面の取得のほかに許可された操作。下の表のとおり |
+
+Table: permitted の内容
+
+| フィールド | 説明 |
+| --- | --- |
+| `input`、`exec` | 許可されているか |
+| `power`、`checkpoint` | 許可された操作の配列 |
+| `copy_to`、`copy_from`、`iso` | 許可されたホストのフォルダーの配列 |
+| `copy_limit_mb` | 転送できるファイルの大きさの上限 (MB) |
+| `max_cpu`、`max_memory_mb` | 変えられる仮想プロセッサの数とメモリ (MB) の上限。許可されていなければ 0 |
+| `switches` | 許可された仮想スイッチの配列 |
 
 `state` は `running`、`off`、`saved`、`paused`、`starting`、`stopping` のいずれかです。そのほかの状態は `other (番号)` と表示します。
 
@@ -212,7 +256,11 @@ Table: vm_list の結果
 {
   "vms": [{"id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "name": "my-test-vm", "state": "running"}],
   "hidden": 2,
-  "permitted": {"input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": []}
+  "permitted": {
+    "input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": [],
+    "copy_to": ["C:\\work\\to-vm"], "copy_from": [], "copy_limit_mb": 1024,
+    "iso": [], "max_cpu": 0, "max_memory_mb": 0, "switches": []
+  }
 }
 ```
 
@@ -228,8 +276,13 @@ Table: vm_screenshot の引数
 | --- | --- | --- | --- |
 | `vm` | 文字列 | ○ | VM の名前か ID |
 | `wait` | 真偽値 | | `true` なら、[画面の変化が止まるまで待つ](#画面の変化を待つ)。既定は `false` |
+| `changed_since` | 文字列 | | 前の画像の番号。[その画像から変わるまで待つ](#次の変化を待つ) |
+| `timeout_seconds` | 整数 | | `changed_since` で変化を待つ秒数。1〜50。省略すると 10 |
+| `x`、`y`、`width`、`height` | 整数 | | 返す領域 (ピクセル)。4 つをまとめて指定する。画面からはみ出す領域はエラーになる |
 
 テキストには、`my-test-vm: 1024x768 pixels` のように、VM の名前と画面の大きさ (ピクセル) を書きます。続くテキストに、同じ内容を [JSON](#結果の形式) で書きます。
+
+領域を指定すると、その部分だけを元の大きさで返します。`changed_since` と合わせると、その中の変化だけを待ちます。[vm_mouse](#vm_mouse) に渡す位置は、画像の中の位置に、領域の `x` と `y` を足したものです。最初のテキストにも、足す値を書きます。
 
 ### vm_type
 
@@ -333,10 +386,78 @@ Table: vm_mouse の引数
 | `vm` | 文字列 | ○ | VM の名前か ID |
 | `x` | 整数 | ○ | 画面の左端からのピクセル数。左端が 0 |
 | `y` | 整数 | ○ | 画面の上端からのピクセル数。上端が 0 |
-| `action` | 文字列 | ○ | `move`、`click`、`double_click`、`right_click`、`scroll` のいずれか |
+| `action` | 文字列 | ○ | `move`、`click`、`double_click`、`right_click`、`scroll`、`drag` のいずれか |
+| `to_x`、`to_y` | 整数 | | `drag` の終点。`drag` では必須 |
 | `scroll` | 整数 | | `scroll` のときのホイールの段数。正が上、負が下。-50〜50 で、0 は不可 |
 
 画面の外の位置を指定するとエラーになります。
+
+`drag` は、`x` と `y` の位置で左ボタンを押し、終点まで約 0.5[秒] かけて動かしてから離します。
+
+## 状態と待機
+
+### vm_info
+
+VM の状態と構成を返します。引数は `vm` だけです。何も変えません。
+
+Table: vm_info の結果
+
+| フィールド | 説明 |
+| --- | --- |
+| `state`、`generation`、`version` | 状態、世代、構成の版 |
+| `started`、`uptime_seconds` | 起動した時刻と稼働時間 (秒)。稼働中だけ |
+| `cpu` | 仮想プロセッサの数 |
+| `memory` | `mode` (`dynamic` か `static`)、`startup_mb`、`minimum_mb`、`maximum_mb`、`assigned_mb` (現在の割り当て) |
+| `heartbeat` | 統合サービスのハートビート。`ok`、`no_contact`、`off` など |
+| `services` | 統合サービスの名前と、有効かどうか |
+| `networks` | ネットワーク アダプターの ID と名前、接続しているか、仮想スイッチの ID と名前 |
+| `disks` | 仮想ディスクの種類、最大の大きさ、ホストで使っている大きさ (バイト) |
+| `dvds` | DVD ドライブの ID と状態。`empty` (空)、`allowed` (許可されたフォルダーの ISO。`path` も返す)、`other` (そのほか) |
+| `checkpoints` | チェックポイントの種類と、自動作成の設定 |
+| `reported_by_guest` | OS の名前と版、コンピューター名、IP アドレス |
+| `unavailable` | 読めなかった項目の名前 |
+
+- `reported_by_guest` は、ゲストの中のプログラムが変えられる値です。安全に関わる判断には使わないでください。
+- ディスクのパス、許可されていない ISO のパス、VM のメモは返しません。
+- 停止中の VM では、`reported_by_guest` を読めません。
+
+### vm_wait
+
+VM が指定した状態になるまで待ちます。
+
+Table: vm_wait の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `vm` | 文字列 | ○ | VM の名前か ID |
+| `until` | 文字列 | ○ | 待つ状態 (下の表) |
+| `since` | 文字列 | | 再起動の前の `started`。`restarted` では必須で、ほかでは指定できない |
+| `timeout_seconds` | 整数 | | 待つ秒数。1〜50。省略すると 50 |
+
+Table: until の値
+
+| 値 | 満たす条件 |
+| --- | --- |
+| `running`、`off` | VM がその状態である |
+| `heartbeat` | 稼働中で、統合サービスのハートビートが正常である |
+| `restarted` | 起動した時刻が `since` より新しく、ハートビートが正常である |
+| `screen` | 画面を取得でき、0.6[秒] の間、変化がない |
+| `powershell` | 登録したアカウントで、PowerShell Direct に接続できる。`--allow-exec`、`--allow-copy-to`、`--allow-copy-from` のいずれかが必要 |
+
+結果の `reached` は、その状態になれば `true`、時間内にならなければ `false` です。`false` はエラーではないので、続けて待つ場合はもう一度呼び出します。ほかに、最後に確かめた `state`、`heartbeat`、`started` を返します。
+
+`powershell` でサインインを拒否された場合は、待たずにエラーを返します。繰り返すと、アカウントがロックされる場合があるためです。ゲストは、シャットダウンや再起動の途中にも、正しいアカウントを拒否します。再起動の後は、先に `restarted` か `heartbeat` を待ちます。
+
+再起動の完了は、次の順で待ちます。
+
+1. `vm_power` の `restart` を呼び出します。結果の `started` は、再起動の前に起動した時刻です。
+2. `vm_wait` に、`until` を `restarted`、`since` をその値にして渡します。`reached` が `true` になるまで繰り返します。
+
+```json
+{"vm": "my-test-vm", "until": "restarted", "since": "2026-12-23T09:15:02+09:00"}
+```
+
+CodeBlock: 再起動の完了を待つ引数
 
 ## 電源
 
@@ -355,12 +476,16 @@ Table: vm_power の操作
 
 | 操作 | 内容 |
 | --- | --- |
-| `start` | VM を起動する。保存された状態の VM は再開する。VM が稼働した時点で戻るため、ゲストの起動は続いている場合がある |
+| `start` | VM を起動する。保存された状態の VM は、続きから動かす。VM が稼働した時点で戻るため、ゲストの起動は続いている場合がある |
 | `shutdown` | ゲストにシャットダウンを依頼し、VM がオフになるまで待つ。保存していない作業がある場合などに、ゲストが応じないことがある |
-| `restart` | ゲストに再起動を依頼する。ゲストが受け付けた時点で戻る |
+| `restart` | ゲストに再起動を依頼する。ゲストが受け付けた時点で戻る。結果の `started` を [vm_wait](#vm_wait) に渡すと、完了を待てる |
 | `turn_off` | 電源を切る。保存していないデータは失われる |
+| `save` | メモリの内容をホストのディスクに保存して止める。`start` で続きから動く |
+| `pause` | メモリに置いたまま止める |
+| `resume` | 一時停止中の VM を、続きから動かす |
 
 `shutdown` と `restart` には、ゲストで動くシャットダウンの統合サービスが必要です。ゲストの起動中は使えません。  
+一時停止中の VM では、画面の取得、入力、`start`、`shutdown`、`restart` はエラーになります。先に `resume` を使います。  
 電源とチェックポイントの操作を待っている間も、画面のツールは使えます。
 
 ## チェックポイント
@@ -416,6 +541,77 @@ VM がオフか、保存された状態のときだけ使えます。適用後�
 
 `tweezers` が作ったもの (`own` が `true` のもの) だけを削除できます。削除後も、Hyper-V がディスクの結合を続けている場合があります。
 
+## 構成の変更
+
+VM の構成を変えるツールです。[長い処理](#長い処理) として実行し、待つ時間の上限は 300[秒] です。始まると中止できません。
+
+### vm_dvd
+
+ISO ファイルを DVD ドライブに接続し、取り外します。
+
+Table: vm_dvd の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `vm` | 文字列 | ○ | VM の名前か ID |
+| `action` | 文字列 | ○ | `insert` (接続) か `eject` (取り外し) |
+| `iso` | 文字列 | | 接続する ISO ファイルの、ホストでの絶対パス。`insert` では必須で、`eject` では指定できない |
+
+- 接続できるのは、[--allow-iso](reference.md#オプション) で許可したフォルダーの中の、拡張子が `.iso` のファイルです。リンクは、たどった先のパスで確かめます。
+- `insert` は、許可したフォルダーの ISO が入っているドライブ、空のドライブの順に選びます。前者では、入っている ISO を入れ替えます。ほかの ISO が入ったドライブは使いません。
+- ドライブがない VM には 1 つ加え、結果の `drive_added` を `true` にします。加えたドライブは、取り外した後も残ります。第 1 世代の VM では、停止中だけ加えられます。
+- `eject` は、許可したフォルダーの ISO をすべて取り外します。取り外すものがなければエラーになります。
+
+> [!NOTE]
+> ISO を接続すると、Hyper-V が、VM から読めるようにファイルのアクセス権に項目を加えます。
+
+### vm_configure
+
+停止中の VM の、仮想プロセッサの数とメモリを変えます。稼働中、一時停止中、保存された状態の VM では使えません。
+
+Table: vm_configure の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `vm` | 文字列 | ○ | VM の名前か ID |
+| `cpu` | 整数 | | 仮想プロセッサの数。`--max-cpu` の範囲 |
+| `memory_mode` | 文字列 | | `dynamic` (動的) か `static` (固定) |
+| `memory_startup_mb` | 整数 | | 起動時のメモリ (MB)。`static` では固定の量 |
+| `memory_minimum_mb`、`memory_maximum_mb` | 整数 | | 動的メモリの最小と最大 (MB)。`static` では指定できない |
+
+- 指定しない値は変えません。1 つも指定しなければエラーになります。
+- メモリの引数には `--max-memory` が必要で、指定した値のすべてがその範囲に収まる必要があります。値は 2 の倍数で、最小、起動時、最大の順に同じか大きくします。
+- `static` に切り替えるときは `memory_startup_mb` を、`dynamic` に切り替えるときは 3 つの値をすべて指定します。
+
+結果の `before` と `after` に、変える前と後のすべての値を返します。元に戻すには、`before` の値を指定してもう一度呼び出します。`before` の値が上限を超えている場合、ツールでは戻せません。Hyper-V マネージャーで戻します。
+
+```json
+{
+  "state": "done",
+  "before": {"cpu": 4, "memory_mode": "dynamic", "memory_startup_mb": 4096, "memory_minimum_mb": 512, "memory_maximum_mb": 8192},
+  "after": {"cpu": 2, "memory_mode": "static", "memory_startup_mb": 2048}
+}
+```
+
+CodeBlock: vm_configure の結果の例
+
+### vm_network
+
+ネットワーク アダプターを仮想スイッチに接続し、切り離します。稼働中か停止中の VM で使えます。
+
+Table: vm_network の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `vm` | 文字列 | ○ | VM の名前か ID |
+| `action` | 文字列 | ○ | `connect` か `disconnect` |
+| `switch` | 文字列 | | 接続する仮想スイッチの名前か ID。`connect` では必須で、`disconnect` では指定できない |
+| `adapter` | 文字列 | | アダプターの名前か ID。[vm_info](#vm_info) で調べる。アダプターが 1 つなら省略できる |
+
+- 接続先と、今の接続先の両方が、[--allow-switch](reference.md#オプション) で許可されている必要があります。許可していないスイッチから切り離すこともできません。
+- 結果の `before` と `after` に、仮想スイッチの名前を返します。切り離した状態では省略します。
+- VLAN などの、アダプターのほかの設定は変えません。
+
 ## ゲストでのコマンド実行
 
 ### vm_exec
@@ -447,7 +643,7 @@ Table: vm_exec の結果
 - `stdout` と `stderr` は、それぞれ 50000 文字までです。超えた分は捨てますが、スクリプトは最後まで実行します。
 - `failed` が `false` でも、プログラムが失敗している場合があります。`exit_code` と `stderr` も確かめてください。
 - 呼び出しごとに新しいセッションを使うため、変数や現在のディレクトリは次の呼び出しに残りません。
-- 同じ VM への呼び出しは、1 つずつ順番に実行します。順番を待つ時間は `timeout_seconds` に含めません。
+- 同じ VM への呼び出しは、[ファイルの転送](#ファイルの転送) も含めて、1 つずつ順番に実行します。順番を待つ時間は `timeout_seconds` に含めません。
 - `Write-Host` で表示した内容は返りません。
 - 時間の上限に達すると、セッションを閉じてエラーを返します。それまでの出力は失われます。スクリプトが起動したプログラムは、動き続ける場合があります。
 
@@ -460,6 +656,44 @@ Table: vm_exec の結果
 ```
 
 CodeBlock: vm_exec の結果の例
+
+## ファイルの転送
+
+稼働中の Windows ゲストとの間で、ファイルを 1 つコピーします。`vm_exec` と同じアカウントと PowerShell Direct を使うため、ゲストのネットワークは不要です。
+
+Table: vm_copy_to と vm_copy_from の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `vm` | 文字列 | ○ | VM の名前か ID |
+| `host_path` | 文字列 | ○ | ホストのファイルの絶対パス。許可したフォルダーの中だけ |
+| `guest_path` | 文字列 | ○ | ゲストのファイルの絶対パス。`C:\Temp\setup.msi` のように、ドライブ名から始める |
+| `overwrite` | 真偽値 | | `true` なら、受け取る側にある同じ名前のファイルを置き換える。既定は `false` で、あればエラーになる |
+
+結果の `bytes` に大きさを、`sha256` にハッシュ値を返します。
+
+```json
+{"state": "done", "bytes": 1048576, "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"}
+```
+
+CodeBlock: 転送の結果の例
+
+- 受け取る側のフォルダーは作りません。なければエラーになります。フォルダーを送る場合は、zip にまとめます。
+- 受け取る側では、一時的な名前で書き、SHA-256 が一致してから目的の名前に変えます。途中のファイルが、目的の名前で見えることはありません。
+- 大きさの上限は、[--copy-limit](reference.md#オプション) で決まります。
+- 50[秒] を超えると、[番号を返して続けます](#長い処理)。全体の時間に上限はありませんが、60[秒] の間まったく進まなければ打ち切ります。
+- 失敗と中止では、一時的なファイルを削除します。ゲストとの接続が切れた場合は、ゲストに残ることがあり、その名前をエラーに書きます。
+- 昇格した `tweezers` では使えません。ファイルの読み書きに、昇格した権限を使わせないためです。
+
+### vm_copy_to
+
+ホストのファイルをゲストに送ります。`host_path` には、[--allow-copy-to](reference.md#オプション) で許可したフォルダーのファイルを指定します。
+
+### vm_copy_from
+
+ゲストのファイルをホストに受け取ります。`host_path` には、[--allow-copy-from](reference.md#オプション) で許可したフォルダーの中の、受け取るファイルの名前まで指定します。
+
+ゲストのほかのプログラムが書き込んでいるログなども、共有が許されていれば受け取れます。始めた時点の大きさまでをコピーします。
 
 ## 長い処理の照会と中止
 
@@ -482,12 +716,30 @@ Table: vm_operation_status の引数
 
 ### vm_operation_cancel
 
-`vm_exec` のスクリプトを中止します。引数は `operation` だけです。`message` に、中止したことを書いて返します。
+`vm_exec` のスクリプトか、ファイルの転送を中止します。引数は `operation` だけで、元のツールの許可が必要です。`message` に、中止したことを書いて返します。
 
-- 順番を待っているスクリプトは、実行せずに終わります。
+- 順番を待っているスクリプトと転送は、実行せずに終わります。
 - 中止したスクリプトの出力は失われます。スクリプトが起動したプログラムは、動き続ける場合があります。
+- 中止した転送では、受け取る側のファイルは変わりません。
 - 中止した処理を `vm_operation_status` で調べると、中止したことを書いたエラーを返します。
-- 電源とチェックポイントの操作、終わった処理は中止できず、エラーになります。
+- 電源、チェックポイント、構成の操作と、終わった処理は中止できず、エラーになります。
+
+## 診断
+
+### tweezers_doctor
+
+動いている `tweezers` の設定と環境を調べ、問題と直し方を返します。引数はありません。何も変えず、ゲストへのサインインも試しません。コマンドの [tweezers doctor](reference.md#doctor) と同じ内容です。
+
+Table: checks の各要素
+
+| フィールド | 説明 |
+| --- | --- |
+| `item` | 調べた項目 |
+| `status` | `ok`、`warning`、`error` のいずれか |
+| `detail` | 調べた結果 |
+| `fix` | 直し方。なければ空 |
+
+`--allow-vm` と `--allow-switch` に指定した値のうち、見つからないものも返します。許可していない VM の名前は返しません。
 
 ## 検証済みの範囲
 
@@ -526,6 +778,18 @@ Table: 検証済みの範囲
 | 英語配列の Linux ゲストでの `vm_key` の記号のキー | 検証済 | 同じホスト。Ubuntu 22.04 の文字コンソール、第 2 世代。`us` の 11 個を、`shift` の有無のそれぞれで確認 |
 | Linux ゲストでの Ctrl と記号のキーの組み合わせ、英語配列の Windows ゲストでの `us` の記号のキー | 未検証 | なし |
 | ほかの Linux ディストリビューション | 未検証 | なし |
+| `vm_info` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows ゲスト、第 2 世代)。稼働中と停止中に確認 |
+| `vm_wait` の各状態。起動の直後と再起動の後の `powershell`、誤ったパスワードでの終了を含む | 検証済 | 同上 |
+| `vm_mouse` の `drag`、`vm_screenshot` の領域と `changed_since` | 検証済 | 同上。サインイン画面の入力欄の文字列をドラッグで選択して確認 |
+| `vm_power` の `save`、`pause`、`resume` と、一時停止中の操作の拒否 | 検証済 | 同上 |
+| `vm_dvd` の接続、入れ替え、取り外し、ドライブの追加 | 検証済 | 同上。稼働中と停止中に確認 |
+| `vm_configure` での仮想プロセッサの数、メモリの固定と動的の変更と復元 | 検証済 | 同上 |
+| `vm_network` の切り替え、切断、再接続 | 検証済 | 同上。切り替えは停止中、切断と再接続は稼働中にも確認 |
+| 両方向のファイルの転送: 日本語の名前、上書きの拒否、使用中のログ、50 秒を超える転送の番号、中止、内容の一致 | 検証済 | 同上。330 MB のファイルで確認。速さは 3 から 7 MB/s |
+| `tweezers_doctor` | 検証済 | 自動テスト。同じ診断をするコマンドを実機で実行して確認 |
+| 昇格したプロセスでの転送の拒否 | 検証済 | 自動テスト |
+| 第 1 世代の VM での `vm_info`、`vm_dvd`、`vm_network` | 未検証 | なし |
+| 物理ディスクや複数のネットワーク アダプターがある VM での `vm_info` と `vm_network` | 未検証 | なし |
 
 ## 制限
 
@@ -543,8 +807,11 @@ Table: 検証済みの範囲
 - `vm_exec` が使えるのは Windows ゲストだけです。コンソールの文字コードと異なる UTF-8 を出力するプログラムでは、文字化けすることがあります。
 - `vm_exec` が順番に実行するのは、同じユーザーの `tweezers` からの呼び出しだけです。ほかのプログラムやユーザーが同じ VM に PowerShell Direct で同時に接続すると、`資格情報が無効です` などのエラーで失敗することがあります。
 - `vm_exec` のスクリプトの中の `Invoke-Expression` で `exit` を実行すると、終了コードは分かりません。この場合は `failed` が `true` になります。
-- 電源とチェックポイントの操作は、始まると中止できません。
+- 電源、チェックポイント、構成の操作は、始まると中止できません。
 - 長い処理の結果は、`tweezers` を起動し直すと読めません。
 - 画面を返すツールの画像が、エージェントのモデルに渡るかどうかは、エージェントの作りによります。
-- マウスのドラッグはできません。
-- ゲストとのファイルのコピーは提供していません。
+- ドラッグに使えるのは、左ボタンだけです。
+- 転送できるのは Windows ゲストだけで、1 回にファイル 1 つです。ファイルの日時、属性、アクセス権は引き継ぎません。
+- `vm_copy_from` で、`overwrite` を指定せずに受け取るには、ホストのフォルダーが NTFS などのハード リンクを使えるファイル システムにある必要があります。exFAT では、`overwrite` を `true` にします。
+- `started` は稼働時間から計算するため、数秒ずれることがあります。保存した VM を起動した場合も新しくなり、一時停止の後も動くことがあります。`vm_wait` の `restarted` は、これらを再起動と区別しません。
+- VM の作成と削除、ディスクの追加、起動の順序の変更、仮想スイッチの作成は提供していません。

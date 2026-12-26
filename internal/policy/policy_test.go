@@ -88,3 +88,55 @@ func TestActions(t *testing.T) {
 		}
 	}
 }
+
+func TestWithin(t *testing.T) {
+	folders := []string{`C:\work\build`, `D:\`}
+	for path, want := range map[string]string{
+		`C:\work\build\a.txt`: `C:\work\build|a.txt`, `c:/WORK/build/sub/a.txt`: `C:\work\build|sub\a.txt`, `D:\a.txt`: `D:\|a.txt`,
+		`C:\work\build\sub\..\a.txt`: `C:\work\build|a.txt`,
+		`C:\work\build`:              "", `C:\work\build2\a.txt`: "", `C:\work\build\..\a.txt`: "", `a.txt`: "", `C:a.txt`: "", `\work\build\a.txt`: "",
+		`\\server\share\a.txt`: "", `\\?\C:\work\build\a.txt`: "", `C:\work\build\a.txt:stream`: "", `C:\work\build\NUL`: "", "": "",
+	} {
+		folder, rel, err := Within(folders, path)
+		if got := folder + "|" + rel; (err == nil) != (want != "") || err == nil && got != want {
+			t.Errorf("Within(%q) = %s, %v; want %s", path, got, err, want)
+		}
+	}
+	if _, _, err := Within(nil, `C:\a.txt`); err == nil {
+		t.Error("a path was allowed without folders")
+	}
+}
+
+func TestSwitches(t *testing.T) {
+	const a, b, c = "11111111-0000-0000-0000-000000000000", "22222222-0000-0000-0000-000000000000", "33333333-0000-0000-0000-000000000000"
+	switches := []worker.Switch{{ID: a, Name: "lan"}, {ID: b, Name: "lab"}, {ID: c, Name: "lab"}}
+	for _, x := range []struct {
+		allowed []string
+		name    string
+		want    string // ID, or part of the error
+	}{
+		{[]string{"LAN"}, "lan", a}, {[]string{a}, "lan", a}, {[]string{"lan"}, a, a}, {[]string{"lan"}, "lab", "not allowed"},
+		{[]string{"lan"}, "none", "not allowed"}, {[]string{"lab"}, "lab", "2 allowed switches"}, {[]string{b}, "lab", b}, {[]string{"lab"}, c, c},
+		{nil, "lan", "not allowed"},
+	} {
+		s, err := Policy{Switches: x.allowed}.ResolveSwitch(switches, x.name)
+		if err == nil && s.ID != x.want || err != nil && !strings.Contains(err.Error(), x.want) {
+			t.Errorf("%q, %q: %+v, %v", x.allowed, x.name, s, err)
+		}
+	}
+}
+
+func TestResourcePermissions(t *testing.T) {
+	all := Policy{CopyTo: []string{`C:\`}, CopyFrom: []string{`C:\`}, ISO: []string{`C:\`}, MaxCPU: 1, MaxMemoryMB: 1, Switches: []string{"lan"}}
+	for need, option := range map[Permission]string{CopyTo: "--allow-copy-to", CopyFrom: "--allow-copy-from", ISO: "--allow-iso", CPU: "--max-cpu", Memory: "--max-memory", Network: "--allow-switch"} {
+		if err := all.Check(need); err != nil {
+			t.Error(err)
+		}
+		if err := (Policy{AllowInput: true, AllowExec: true}).Check(need); err == nil || !strings.Contains(err.Error(), option) {
+			t.Errorf("%+v: %v, want %s", need, err, option)
+		}
+	}
+	if p := (Policy{}).Permitted(); p.CopyLimitMB != 1024 || p.CopyTo == nil || p.CopyFrom == nil || p.ISO == nil || p.Switches == nil {
+		t.Errorf("zero policy: %+v", p)
+	}
+}

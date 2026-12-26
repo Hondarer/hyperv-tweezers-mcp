@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/audit"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/keys"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
@@ -34,7 +35,7 @@ const (
 
 var (
 	layouts      = []string{"us", "jp"}
-	mouseActions = []string{"move", "click", "double_click", "right_click", "scroll"}
+	mouseActions = []string{"move", "click", "double_click", "right_click", "scroll", "drag"}
 )
 
 // Caller runs an operation on the host. *worker.Client implements it.
@@ -49,13 +50,22 @@ type Deps struct {
 	// time, so that the screen can be watched while a VM starts.
 	Manage Caller
 	// Exec runs PowerShell in the guest.
-	Exec   ExecFunc
+	Exec ExecFunc
+	// Copies are refused before VM lookup when the host process is elevated.
+	Copy     CopyFunc
+	Elevated bool
+	// Accounts lists stored guest accounts without their passwords.
+	Accounts func() ([]cred.Credential, error)
+	// Ready signs in to the guest with the stored account and does nothing there. retry tells that a later try may
+	// succeed. It is false after a refused sign-in: trying again could lock the account.
+	Ready  func(ctx context.Context, vm worker.VM) (retry bool, err error)
 	Policy policy.Policy
 	Audit  *audit.Logger
 	// HideDisabled leaves the tools out of the list that the policy never permits.
 	HideDisabled bool
 	// AnswerWithin is how long a call waits for its operation. 0 means 50 seconds; tests set less.
 	AnswerWithin time.Duration
+	PollInterval time.Duration // overrides the vm_wait and screen change intervals in tests
 
 	ops *operations // set by NewServer
 }
@@ -87,7 +97,7 @@ func NewServer(d Deps) *mcp.Server {
 		Name:        "vm_screenshot",
 		Description: "Return the current screen of a running VM as an image, including the sign-in screen and UAC prompts.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-	}, d.screenshot)
+	}, d.screenshot, between("timeout_seconds", 1, 50), atLeast("x", 0), atLeast("y", 0), atLeast("width", 1), atLeast("height", 1))
 	// What an input starts in the guest, such as a browser, can reach other computers.
 	input := &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(true)}
 	addTool(s, &mcp.Tool{
@@ -102,12 +112,16 @@ func NewServer(d Deps) *mcp.Server {
 	}, d.key, oneOf("layout", layouts))
 	addTool(s, &mcp.Tool{
 		Name:        "vm_mouse",
-		Description: "Move the mouse pointer of a VM to a pixel and optionally click or scroll there. Returns the screen after it stopped changing.",
+		Description: "Move the mouse pointer of a VM to a pixel and optionally click, scroll or drag there. Returns the screen after it stopped changing.",
 		Annotations: input,
-	}, d.mouse, atLeast("x", 0), atLeast("y", 0), oneOf("action", mouseActions), between("scroll", -maxScroll, maxScroll))
+	}, d.mouse, atLeast("x", 0), atLeast("y", 0), oneOf("action", mouseActions), between("scroll", -maxScroll, maxScroll), atLeast("to_x", 0), atLeast("to_y", 0))
+	d.addView(s)
+	d.addChanges(s)
 	d.addManage(s)
+	d.addCopy(s)
 	d.addOperations(s)
 	d.addHelp(s)
+	d.addDoctor(s)
 	s.AddReceivingMiddleware(s.check(d))
 	return s.Server
 }
@@ -141,8 +155,14 @@ func (d Deps) list(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mc
 }
 
 type screenshotIn struct {
-	VM   string `json:"vm" jsonschema:"VM name or ID"`
-	Wait bool   `json:"wait,omitempty" jsonschema:"wait until the screen stops changing (up to 10 seconds)"`
+	VM           string `json:"vm" jsonschema:"VM name or ID"`
+	Wait         bool   `json:"wait,omitempty" jsonschema:"wait until the screen stops changing (up to 10 seconds)"`
+	ChangedSince string `json:"changed_since,omitempty" jsonschema:"image ID to wait for a change from, then wait for a still screen"`
+	Timeout      int    `json:"timeout_seconds,omitempty" jsonschema:"1 to 50 for changed_since, default 10"`
+	X            *int   `json:"x,omitempty" jsonschema:"left of the region in pixels, with y, width and height"`
+	Y            *int   `json:"y,omitempty" jsonschema:"top of the region in pixels"`
+	Width        int    `json:"width,omitempty" jsonschema:"width of the region in pixels"`
+	Height       int    `json:"height,omitempty" jsonschema:"height of the region in pixels"`
 }
 
 func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screenshotIn) (*mcp.CallToolResult, any, error) {
@@ -152,7 +172,7 @@ func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screens
 		return nil, nil, err
 	}
 	out := screenOut{VM: vm.Name}
-	img, err := d.screen(ctx, vm, in.Wait, &out)
+	img, err := d.capture(ctx, vm, in, &out)
 	if err != nil {
 		return nil, nil, d.record(ctx, rec, err)
 	}
@@ -161,18 +181,24 @@ func (d Deps) screenshot(ctx context.Context, _ *mcp.CallToolRequest, in screens
 
 // screenOut is the JSON in the results of the tools that return the screen.
 type screenOut struct {
-	VM          string `json:"vm"`
-	Sent        bool   `json:"sent,omitempty"`
-	Typed       string `json:"typed,omitempty"`
-	Width       int    `json:"width,omitempty"`
-	Height      int    `json:"height,omitempty"`
-	Settled     *bool  `json:"settled,omitempty"`
-	ScreenError string `json:"screen_error,omitempty"`
+	VM          string         `json:"vm"`
+	Sent        bool           `json:"sent,omitempty"`
+	Typed       string         `json:"typed,omitempty"`
+	Width       int            `json:"width,omitempty"`
+	Height      int            `json:"height,omitempty"`
+	Settled     *bool          `json:"settled,omitempty"`
+	ScreenError string         `json:"screen_error,omitempty"`
+	Image       string         `json:"image,omitempty"`
+	Changed     *bool          `json:"changed,omitempty"`
+	Region      *worker.Region `json:"region,omitempty"`
 }
 
 // size describes the image for the reader.
 func (o screenOut) size() string {
 	s := fmt.Sprintf("%s: %dx%d pixels", o.VM, o.Width, o.Height)
+	if r := o.Region; r != nil {
+		s += fmt.Sprintf(". For vm_mouse, add (%d, %d) to coordinates in this %dx%d image", r.X, r.Y, r.Width, r.Height)
+	}
 	if o.Settled != nil && !*o.Settled {
 		s += fmt.Sprintf(" (still changing after %d seconds)", timeoutMs/1000)
 	}
@@ -269,7 +295,9 @@ type mouseIn struct {
 	VM     string `json:"vm" jsonschema:"VM name or ID"`
 	X      int    `json:"x" jsonschema:"pixels from the left edge of the screen"`
 	Y      int    `json:"y" jsonschema:"pixels from the top edge of the screen"`
-	Action string `json:"action" jsonschema:"move, click, double_click, right_click or scroll"`
+	Action string `json:"action" jsonschema:"move, click, double_click, right_click, scroll or drag"`
+	ToX    *int   `json:"to_x,omitempty" jsonschema:"last x coordinate, only for drag"`
+	ToY    *int   `json:"to_y,omitempty" jsonschema:"last y coordinate, only for drag"`
 	Scroll int    `json:"scroll,omitempty" jsonschema:"for scroll: wheel steps, positive up and negative down"`
 }
 
@@ -277,16 +305,27 @@ func (d Deps) mouse(ctx context.Context, _ *mcp.CallToolRequest, in mouseIn) (*m
 	var err error
 	switch in.Action {
 	case "move", "click", "double_click", "right_click":
+	case "drag":
+		if in.ToX == nil || in.ToY == nil {
+			err = errors.New("give both to_x and to_y for drag")
+		}
 	case "scroll":
 		if in.Scroll == 0 || in.Scroll < -maxScroll || in.Scroll > maxScroll {
 			err = fmt.Errorf("scroll must be between -%d and %d, and not 0", maxScroll, maxScroll)
 		}
 	default:
 		in.Action = "invalid action"
-		err = errors.New("unknown action; use move, click, double_click, right_click or scroll")
+		err = errors.New("unknown action; use move, click, double_click, right_click, scroll or drag")
 	}
 	req := worker.Request{Op: "mouse", Action: in.Action, X: in.X, Y: in.Y, Delta: in.Scroll}
-	return d.input(ctx, "vm_mouse", in.VM, fmt.Sprintf("%s (%d, %d) %d", in.Action, in.X, in.Y, in.Scroll), req, err)
+	detail := fmt.Sprintf("%s (%d, %d) %d", in.Action, in.X, in.Y, in.Scroll)
+	if in.Action == "drag" && err == nil {
+		req.ToX, req.ToY = *in.ToX, *in.ToY
+		detail = fmt.Sprintf("drag (%d, %d) to (%d, %d)", in.X, in.Y, req.ToX, req.ToY)
+	} else if in.Action != "drag" && (in.ToX != nil || in.ToY != nil) {
+		err = errors.New("give to_x and to_y only for drag")
+	}
+	return d.input(ctx, "vm_mouse", in.VM, detail, req, err)
 }
 
 // input checks the policy, records the call, sends the input and returns the screen after it.
@@ -296,6 +335,9 @@ func (d Deps) input(ctx context.Context, tool, name, detail string, req worker.R
 	vm, err := d.admit(ctx, policy.Input, &rec, invalid)
 	if err != nil {
 		return nil, nil, err
+	}
+	if vm.State == "paused" {
+		return nil, nil, d.record(ctx, rec, errPaused)
 	}
 	// The screen that is returned must show this input and not that of another call.
 	unlock, err := vmlock.Lock(ctx, vmlock.Input, vm.ID)
@@ -369,7 +411,7 @@ func (d Deps) resolve(ctx context.Context, name string) (worker.VM, error) {
 
 // screen returns the screen as a PNG image and describes it in out.
 func (d Deps) screen(ctx context.Context, vm worker.VM, wait bool, out *screenOut) ([]byte, error) {
-	req := worker.Request{Op: "screen", VM: vm.ID}
+	req := worker.Request{Op: "screen", VM: vm.ID, Region: out.Region}
 	if wait {
 		req.SettleMs, req.TimeoutMs = settleMs, timeoutMs
 	}
@@ -380,10 +422,18 @@ func (d Deps) screen(ctx context.Context, vm worker.VM, wait bool, out *screenOu
 	if res.Screen == nil {
 		return nil, errors.New("the worker returned no screen")
 	}
-	img, err := res.Screen.PNG()
+	screen := res.Screen
+	if out.Region != nil {
+		screen, err = cropScreen(screen, out.Region)
+		if err != nil {
+			return nil, err
+		}
+	}
+	img, err := screen.PNG()
 	if err != nil {
 		return nil, err
 	}
+	out.Image = res.Screen.ID
 	out.Width, out.Height = res.Screen.Width, res.Screen.Height
 	if wait {
 		out.Settled = &res.Screen.Settled
@@ -410,10 +460,22 @@ func (d Deps) offers(tool string) bool {
 		needs = append(needs, policy.Input)
 	case tool == "vm_power":
 		add(policy.Power, policy.PowerActions...)
-	case tool == "vm_exec", tool == "vm_operation_cancel":
+	case tool == "vm_exec":
 		needs = append(needs, policy.Exec)
+	case tool == "vm_copy_to":
+		needs = append(needs, policy.CopyTo)
+	case tool == "vm_copy_from":
+		needs = append(needs, policy.CopyFrom)
+	case tool == "vm_dvd":
+		needs = append(needs, policy.ISO)
+	case tool == "vm_configure":
+		needs = append(needs, policy.CPU, policy.Memory)
+	case tool == "vm_network":
+		needs = append(needs, policy.Network)
+	case tool == "vm_operation_cancel":
+		needs = append(needs, policy.Exec, policy.CopyTo, policy.CopyFrom)
 	case tool == "vm_operation_status":
-		needs = append(needs, policy.Exec)
+		needs = append(needs, policy.Exec, policy.CopyTo, policy.CopyFrom, policy.ISO, policy.CPU, policy.Memory, policy.Network)
 		add(policy.Power, policy.PowerActions...)
 		add(policy.Checkpoint, "create", "apply", "delete")
 	default:

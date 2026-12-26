@@ -137,7 +137,7 @@ func TestRefused(t *testing.T) {
 		"symbol with shift":             {allowed, "vm_key", map[string]any{"vm": "lab", "key": "ctrl+?", "layout": "us"}},
 		"key with an unknown layout":    {allowed, "vm_key", map[string]any{"vm": "lab", "key": "a", "layout": "de"}},
 		"unknown key":                   {allowed, "vm_key", map[string]any{"vm": "lab", "key": "nope"}},
-		"unknown action":                {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "drag"}},
+		"drag without end":              {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "drag"}},
 		"scroll without steps":          {allowed, "vm_mouse", map[string]any{"vm": "lab", "x": 1, "y": 1, "action": "scroll"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -221,7 +221,7 @@ func TestScreenshot(t *testing.T) {
 		if fields := ScreenFields(tool.Name); fields != nil && (tool.OutputSchema != nil || !slices.Contains(fields, "screen_error")) {
 			t.Errorf("%s: %q, %v", tool.Name, fields, tool.OutputSchema)
 		}
-		open := slices.Contains([]string{"vm_type", "vm_key", "vm_mouse", "vm_exec"}, tool.Name)
+		open := slices.Contains([]string{"vm_type", "vm_key", "vm_mouse", "vm_exec", "vm_network"}, tool.Name)
 		if got := tool.Annotations.OpenWorldHint; got == nil || *got != open {
 			t.Errorf("%s: openWorldHint %v, want %v", tool.Name, got, open)
 		}
@@ -229,7 +229,7 @@ func TestScreenshot(t *testing.T) {
 }
 
 func TestHideDisabledTools(t *testing.T) {
-	const always = "tweezers_help vm_list vm_screenshot"
+	const always = "tweezers_doctor tweezers_help vm_info vm_list vm_screenshot vm_wait"
 	for name, c := range map[string]struct {
 		p    policy.Policy
 		want string

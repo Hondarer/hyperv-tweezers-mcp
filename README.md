@@ -14,7 +14,8 @@ It runs on Windows x64 hosts only and operates only VMs on the same host. This p
 
 - **Reaches every screen**: it works on the sign-in screen, UAC prompts, the boot menu and text consoles, in Windows and Linux guests.
 - **Nothing to install in the VM**: no agent, no service and no network connection to the guest is needed.
-- **Commands without a network**: `vm_exec` runs PowerShell in a Windows guest and returns the output as text (PowerShell Direct).
+- **Commands and files without a network**: `vm_exec` runs PowerShell in a Windows guest and returns the output as text, and `vm_copy_to` and `vm_copy_from` copy files (PowerShell Direct).
+- **Waits for you**: `vm_wait` waits until a VM has started, restarted or can run commands, and `vm_screenshot` until the screen changes.
 - **A way back**: with checkpoints, an agent can try something and return the VM to its earlier state.
 - **Permits only what you choose**: only the VMs that you name can be used, and by default they can only be viewed.
 - **Explains itself**: `tweezers_help` gives the agent procedures and limits by topic.
@@ -27,15 +28,22 @@ Table: Tools
 | Tool | What it does |
 | --- | --- |
 | `tweezers_help` | Return the usage guide |
+| `tweezers_doctor` | Look for problems in the settings and the environment |
 | `vm_list` | List the allowed VMs and their state |
-| `vm_screenshot` | Return the screen as an image |
+| `vm_info` | Return the state and configuration of a VM |
+| `vm_wait` | Wait until a VM has started, restarted or stopped |
+| `vm_screenshot` | Return the screen as an image, or wait until it changes |
 | `vm_type` | Type text |
 | `vm_key` | Press a key or combination, such as `win+r` or `ctrl+alt+delete` |
-| `vm_mouse` | Move, click, double-click, right-click or scroll at a pixel |
-| `vm_power` | Start, shut down, restart or turn off |
+| `vm_mouse` | Move, click, double-click, right-click, scroll or drag at a pixel |
+| `vm_power` | Start, shut down, restart, turn off, save, pause or resume |
 | `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` | Work with checkpoints |
+| `vm_dvd` | Insert or eject an ISO file |
+| `vm_configure` | Change the number of virtual processors and the memory |
+| `vm_network` | Connect a network adapter to a virtual switch or disconnect it |
 | `vm_exec` | Run a PowerShell script in a Windows guest and return its output |
-| `vm_operation_status`, `vm_operation_cancel` | Get the result of an operation that takes longer than 50 seconds, or stop such a script |
+| `vm_copy_to`, `vm_copy_from` | Copy a file to or from a Windows guest |
+| `vm_operation_status`, `vm_operation_cancel` | Get the result of an operation that takes longer than 50 seconds, or stop such a script or copy |
 
 Input tools wait until the screen stops changing and return it. For the inputs and outputs, what has been verified and the limitations, see the [Tools Reference](docs/en/tools.md).
 
@@ -60,7 +68,9 @@ Table: Bundled skills
 
 4. Tell the agent: "Use vm_list of tweezers and tell me which VMs you can use."
 
-`vm_exec` needs `--allow-exec` and an account that you store once per VM ([Storing a guest account](docs/en/user-guide.md#storing-a-guest-account)).
+`vm_exec` needs `--allow-exec` and an account that you store once per VM ([Storing a guest account](docs/en/user-guide.md#storing-a-guest-account)). Copying files uses the same account.
+
+If something does not work, run `tweezers doctor` with the options of the registration. It tells the problems and their remedies.
 
 If the agent cannot register MCP servers, see [Using tweezers from Agents That Cannot Register MCP Servers](docs/en/cli-without-mcp.md).
 
@@ -75,7 +85,7 @@ Table: Documentation
 | [User Guide](docs/en/user-guide.md) | How it works, requirements, getting the executables, registering with agents, usage, troubleshooting |
 | [Using tweezers from Agents That Cannot Register MCP Servers](docs/en/cli-without-mcp.md) | Sessions, calling the tools from a shell, arguments, images, handling secrets, elevated terminals |
 | [Operations Guide](docs/en/operations.md) | Security model, choosing permissions, guest accounts, approval in the agent, audit log management, updating |
-| [Reference](docs/en/reference.md) | Startup options, subcommands, exit codes, behavior as an MCP server, audit log format |
+| [Reference](docs/en/reference.md) | Startup options, subcommands, diagnosis, exit codes, behavior as an MCP server, audit log format |
 | [Tools Reference](docs/en/tools.md) | Common specification of all tools, tool list, tool inputs and outputs |
 | [Development Guide](docs/en/development.md) | Building, source layout, design rules, adding tools, testing, releases |
 
@@ -85,8 +95,9 @@ An agent that can accept UAC prompts has administrator rights in the VM. Use VMs
 
 - Only VMs named with `--allow-vm` (name or ID, repeatable) can be used. A value in the form of an ID is never taken as a name. Without the option, no VM can be used.
 - By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools. `--allow-power=start,shutdown` and `--allow-checkpoint=list,create` permit only some of the actions.
+- Copying files, ISO files and changes of the configuration are permitted by folder (`--allow-copy-to`, `--allow-copy-from`, `--allow-iso`), by virtual switch (`--allow-switch`) and up to a limit (`--max-cpu`, `--max-memory`). `--allow-copy-to` is close to `--allow-exec`: a file placed in a startup folder can run as a program.
 - Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
-- `--audit-log FILE` records each tool call as JSON Lines. Typed text and scripts are not recorded, only their length.
+- `--audit-log FILE` records each tool call as JSON Lines. Typed text, scripts and the contents of copied files are not recorded, only their length.
 - Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
 - While a session for shell commands runs, every program that runs as you can operate the VMs within its permissions, even without elevation if the session is elevated.
 
@@ -112,7 +123,8 @@ Windows x64 のホスト専用で、同じホストの VM だけを扱います�
 
 - **どの画面にも届く**: Windows と Linux のゲストで、サインイン画面、UAC のプロンプト、起動メニュー、文字コンソールも操作できます。
 - **VM に何も入れない**: エージェントやサービスの導入も、ゲストへのネットワーク接続も要りません。
-- **ネットワークなしのコマンド実行**: `vm_exec` が Windows ゲストで PowerShell を実行し、出力を文字で返します (PowerShell Direct)。
+- **ネットワークなしのコマンド実行とファイル転送**: `vm_exec` が Windows ゲストで PowerShell を実行し、出力を文字で返します。`vm_copy_to` と `vm_copy_from` がファイルをコピーします (PowerShell Direct)。
+- **待つことを任せられる**: `vm_wait` が、VM の起動や再起動の完了と、コマンドを実行できる状態を待ちます。`vm_screenshot` は、画面の変化を待てます。
 - **元に戻せる**: チェックポイントを使い、試したあとで VM を前の状態に戻せます。
 - **選んだことだけを許可**: 指定した VM だけを使え、既定では画面を見ることしかできません。
 - **使い方を自分で案内**: `tweezers_help` が、手順と制限を話題ごとにエージェントへ伝えます。
@@ -125,15 +137,22 @@ Table: ツール
 | ツール | 内容 |
 | --- | --- |
 | `tweezers_help` | 使い方の案内を返す |
+| `tweezers_doctor` | 設定と環境の問題を調べる |
 | `vm_list` | 許可された VM と状態の一覧を返す |
-| `vm_screenshot` | 画面を画像で返す |
+| `vm_info` | VM の状態と構成を返す |
+| `vm_wait` | VM の起動、再起動、停止の完了を待つ |
+| `vm_screenshot` | 画面を画像で返す。画面の変化を待つ |
 | `vm_type` | 文字列を入力する |
 | `vm_key` | `win+r` や `ctrl+alt+delete` などのキーを押す |
-| `vm_mouse` | 指定したピクセルで移動、クリック、ダブルクリック、右クリック、スクロールをする |
-| `vm_power` | 起動、シャットダウン、再起動、電源断をする |
+| `vm_mouse` | 指定したピクセルで移動、クリック、ダブルクリック、右クリック、スクロール、ドラッグをする |
+| `vm_power` | 起動、シャットダウン、再起動、電源断、保存、一時停止、再開をする |
 | `vm_checkpoint_list`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete` | チェックポイントを扱う |
+| `vm_dvd` | ISO ファイルを接続し、取り外す |
+| `vm_configure` | 仮想プロセッサの数とメモリを変える |
+| `vm_network` | ネットワーク アダプターを仮想スイッチに接続し、切り離す |
 | `vm_exec` | Windows ゲストの中で PowerShell のスクリプトを実行し、出力を返す |
-| `vm_operation_status`、`vm_operation_cancel` | 50 秒を超える処理の結果を受け取る。そのスクリプトを中止する |
+| `vm_copy_to`、`vm_copy_from` | Windows ゲストとの間でファイルをコピーする |
+| `vm_operation_status`、`vm_operation_cancel` | 50 秒を超える処理の結果を受け取る。そのスクリプトか転送を中止する |
 
 入力のツールは、画面の変化が止まるまで待ってから、その画面を返します。入出力、検証済みの範囲、制限は [ツール リファレンス](docs/ja/tools.md) を参照してください。
 
@@ -158,7 +177,9 @@ Table: 同梱スキル
 
 4. エージェントに「tweezers の vm_list で、使える VM を教えて」と指示します。
 
-`vm_exec` を使うには、`--allow-exec` と、VM ごとに一度登録するアカウントが必要です ([ゲストのアカウントの登録](docs/ja/user-guide.md#ゲストのアカウントの登録))。
+`vm_exec` を使うには、`--allow-exec` と、VM ごとに一度登録するアカウントが必要です ([ゲストのアカウントの登録](docs/ja/user-guide.md#ゲストのアカウントの登録))。ファイルの転送にも、同じアカウントを使います。
+
+うまく動かない場合は、登録と同じオプションを付けて `tweezers doctor` を実行します。問題と直し方を表示します。
 
 エージェントが MCP サーバーを登録できない場合は、[MCP を登録できないエージェントからの利用](docs/ja/cli-without-mcp.md) を参照してください。
 
@@ -173,7 +194,7 @@ Table: ドキュメント
 | [利用ガイド](docs/ja/user-guide.md) | 仕組み、必要なもの、実行ファイルの入手、エージェントへの登録、使い方、トラブルシューティング |
 | [MCP を登録できないエージェントからの利用](docs/ja/cli-without-mcp.md) | セッション、シェルからのツールの呼び出し、引数、画像、秘密の扱い、昇格した端末 |
 | [運用ガイド](docs/ja/operations.md) | 安全性の考え方、許可の選び方、ゲストのアカウント、エージェント側の承認、操作ログの管理、更新 |
-| [リファレンス](docs/ja/reference.md) | 起動オプション、サブコマンド、終了コード、MCP サーバーとしての振る舞い、操作ログの形式 |
+| [リファレンス](docs/ja/reference.md) | 起動オプション、サブコマンド、診断、終了コード、MCP サーバーとしての振る舞い、操作ログの形式 |
 | [ツール リファレンス](docs/ja/tools.md) | 全ツール共通の仕様、ツール一覧、各ツールの入出力 |
 | [開発ガイド](docs/ja/development.md) | ビルド、ソースの構成、設計上の約束、ツールの追加、テスト、リリース |
 
@@ -183,8 +204,9 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 
 - `--allow-vm` (名前か ID、複数指定可) で指定した VM だけを使えます。ID の形の値は、名前としては扱いません。指定しなければ、どの VM も使えません。
 - 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。`--allow-power=start,shutdown` や `--allow-checkpoint=list,create` のように、一部の操作だけを許可することもできます。
+- ファイルの転送、ISO、構成の変更は、フォルダー (`--allow-copy-to`、`--allow-copy-from`、`--allow-iso`)、仮想スイッチ (`--allow-switch`)、上限 (`--max-cpu`、`--max-memory`) で許可します。`--allow-copy-to` は `--allow-exec` に近い許可です。スタートアップのフォルダーに置いたファイルは、プログラムとして実行される場合があります。
 - 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
-- `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列とスクリプトは記録せず、長さだけを残します。
+- `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列、スクリプト、転送したファイルの内容は記録せず、長さだけを残します。
 - ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。
 - シェルから使うためのセッションが動いている間は、同じユーザーとして動くすべてのプログラムが、許可した範囲で VM を操作できます。昇格したセッションでは、昇格していないプログラムも同じです。
 

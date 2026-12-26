@@ -64,12 +64,12 @@ func TestInvalidArguments(t *testing.T) {
 		{"vm_type", `["s3cret"]`, "the arguments must be a JSON object", ""},
 		{"vm_type", `null`, "vm is required", ""},
 		{"vm_key", `{"vm":"lab","key":"a","layout":""}`, "layout must be one of: us, jp", "lab"},
-		{"vm_mouse", `{"vm":"lab","action":"s3cret","x":1,"y":1}`, "action must be one of: move, click, double_click, right_click, scroll", "lab"},
+		{"vm_mouse", `{"vm":"lab","action":"s3cret","x":1,"y":1}`, "action must be one of: move, click, double_click, right_click, scroll, drag", "lab"},
 		{"vm_mouse", `{"vm":"lab","action":"click","x":-1,"y":1}`, "x must be an integer of 0 or more", "lab"},
 		{"vm_mouse", `{"vm":"lab","action":"click","x":1,"y":1.5}`, "y must be an integer of 0 or more", "lab"},
 		{"vm_mouse", `{"vm":"lab","action":"click","x":1,"y":1e300}`, "y must be an integer of 0 or more", "lab"},
 		{"vm_mouse", `{"vm":"lab","action":"scroll","x":1,"y":1,"scroll":51}`, "scroll must be an integer from -50 to 50", "lab"},
-		{"vm_power", `{"vm":"lab","action":"s3cret"}`, "action must be one of: start, shutdown, restart, turn_off", "lab"},
+		{"vm_power", `{"vm":"lab","action":"s3cret"}`, "action must be one of: start, shutdown, restart, turn_off, save, pause, resume", "lab"},
 		{"vm_checkpoint_create", `{"vm":"lab","name":""}`, "name must be a text of 1 to 100 characters", "lab"},
 		{"vm_checkpoint_create", `{"vm":"lab","name":"` + strings.Repeat("あ", 101) + `"}`, "name must be a text of 1 to 100 characters", "lab"},
 		{"vm_exec", `{"vm":"lab","script":"s3cret","timeout_seconds":0}`, "timeout_seconds must be an integer from 1 to 600", "lab"},
@@ -152,7 +152,12 @@ func TestTimeout(t *testing.T) {
 
 // What the schemas offer is what the tools accept.
 func TestSchemasMatchTheTools(t *testing.T) {
-	cs := connect(t, manageDeps(&manager{}, everything))
+	d, h, _ := deviceDeps()
+	iso := testISO(t, t.TempDir())
+	d.Policy.ISO = []string{filepath.Dir(iso)}
+	h.info.DVDs = []worker.DVD{{ID: "dvd", Path: iso}}
+	d.Ready = func(context.Context, worker.VM) (bool, error) { return false, nil }
+	cs := connect(t, d)
 	list, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +186,26 @@ func TestSchemasMatchTheTools(t *testing.T) {
 			enums = append(enums, tool.Name+"."+name)
 			for _, value := range p.Enum {
 				args := map[string]any{name: value}
+				if strings.HasPrefix(tool.Name, "vm_") {
+					args["vm"] = "lab"
+				}
+				h.state = "running"
+				switch value {
+				case "resume":
+					h.state = "paused"
+				case "off":
+					h.state = "off"
+				case "restarted":
+					args["since"] = "2020-01-01T00:00:00Z"
+				case "insert":
+					args["iso"] = iso
+				case "connect":
+					args["switch"] = "new"
+				case "dynamic", "static":
+					args["memory_startup_mb"] = 512
+				case "drag":
+					args["to_x"], args["to_y"] = 0, 0
+				}
 				for k, v := range base[tool.Name] {
 					if k != name {
 						args[k] = v
@@ -199,7 +224,7 @@ func TestSchemasMatchTheTools(t *testing.T) {
 		}
 	}
 	slices.Sort(enums)
-	if want := []string{"tweezers_help.topic", "vm_key.layout", "vm_mouse.action", "vm_power.action", "vm_type.layout"}; !slices.Equal(enums, want) {
+	if want := []string{"tweezers_help.topic", "vm_configure.memory_mode", "vm_dvd.action", "vm_key.layout", "vm_mouse.action", "vm_network.action", "vm_power.action", "vm_type.layout", "vm_wait.until"}; !slices.Equal(enums, want) {
 		t.Errorf("enums: %q", enums)
 	}
 }

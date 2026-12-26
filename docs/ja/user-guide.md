@@ -34,7 +34,7 @@ flowchart LR
         P["Windows PowerShell 5.1"]
         H["Hyper-V"]
         T --> W
-        T -->|"vm_exec"| P
+        T -->|"vm_exec、転送"| P
         W -->|"WMI"| H
         P -->|"PowerShell Direct"| H
     end
@@ -58,7 +58,7 @@ Table: 必要なもの
 | ホスト | Hyper-V を有効にした Windows (x64) |
 | ユーザー | Hyper-V Administrators か Administrators のメンバー |
 | エージェント | 標準入出力の MCP サーバーを登録できるもの。`tweezers` と同じホストで動かす |
-| ゲスト | 画面と入力の操作には条件なし。`vm_exec` は Windows だけ |
+| ゲスト | 画面と入力の操作には条件なし。`vm_exec` とファイルの転送は Windows だけ |
 
 Hyper-V Administrators のメンバーなら、昇格せずに使えます。入っているかどうかは、次のコマンドで確かめます。`S-1-5-32-578` は Hyper-V Administrators を表す番号です。
 
@@ -106,7 +106,7 @@ CodeBlock: 来歴の証明の確認
 
 ## ゲストのアカウントの登録
 
-`vm_exec` を使う場合だけ必要です。VM ごとに一度、ホストで次を実行します。ユーザー名とパスワードを尋ねられます。
+`vm_exec` かファイルの転送を使う場合だけ必要です。VM ごとに一度、ホストで次を実行します。ユーザー名とパスワードを尋ねられます。
 
 ```shell
 tweezers credential set my-test-vm
@@ -153,7 +153,10 @@ CodeBlock: Claude Code への登録
   "permissions": {
     "allow": [
       "mcp__tweezers__tweezers_help",
+      "mcp__tweezers__tweezers_doctor",
       "mcp__tweezers__vm_list",
+      "mcp__tweezers__vm_info",
+      "mcp__tweezers__vm_wait",
       "mcp__tweezers__vm_screenshot",
       "mcp__tweezers__vm_checkpoint_list",
       "mcp__tweezers__vm_operation_status"
@@ -249,9 +252,11 @@ Table: 指示の例
 | 指示の例 | 主に使われるツール |
 | --- | --- |
 | VM の画面を見て、何が表示されているか教えて | `vm_screenshot` |
-| VM を起動して、サインイン画面が出るまで待って | `vm_power`、`vm_screenshot` |
+| VM を起動して、サインイン画面が出るまで待って | `vm_power`、`vm_wait`、`vm_screenshot` |
 | インストーラーを起動して、既定の設定で最後まで進めて | `vm_key`、`vm_type`、`vm_mouse` |
 | VM の Windows の版と、空き容量を調べて | `vm_exec` |
+| このインストーラーを VM に送って実行し、ログを持ち帰って | `vm_copy_to`、`vm_exec`、`vm_copy_from` |
+| メモリを 2 GB にして、起動するか確かめて | `vm_configure`、`vm_power`、`vm_wait` |
 | チェックポイントを作ってから試して、終わったら元に戻して | `vm_checkpoint_create`、`vm_power`、`vm_checkpoint_apply` |
 
 - **コマンドで済むことは `vm_exec` に任せる**: 出力が文字で返るため、画面を読み取るより確実です。
@@ -261,6 +266,16 @@ Table: 指示の例
 UAC のプロンプトは、エージェントが自分で起動したプログラムのものだけを承認するように案内しています。そのほかのプロンプトが出た場合は、エージェントが確認を求めます。
 
 ## トラブルシューティング
+
+最初に、登録と同じオプションを付けて `tweezers doctor` を実行します。実行ファイル、権限、VM、フォルダー、アカウントを調べ、問題と直し方を表示します。何も変えません。
+
+```shell
+C:\path\to\tweezers.exe doctor --allow-vm my-test-vm --allow-input
+```
+
+CodeBlock: 設定と環境の診断
+
+エージェントから使えている場合は、「tweezers_doctor で調べて」と指示することもできます。
 
 Table: 症状と対処
 
@@ -277,6 +292,9 @@ Table: 症状と対処
 | 拡張セッションで見ている画面と、ツールの画面が違う | ツールはコンソールを操作する。拡張セッションを閉じてから使う ([制限](tools.md#制限)) |
 | `the guest does not offer the shutdown integration service` と表示される | ゲストの起動が終わるまで待つ |
 | `no account is stored for this VM` と表示される | [アカウントを登録する](#ゲストのアカウントの登録) |
+| `the VM is paused` と表示される | `vm_power` の `resume` で再開させる。`--allow-power` が必要 |
+| `file transfer is disabled when elevated` と表示される | Hyper-V Administrators に入り、昇格せずに使う ([必要なもの](#必要なもの)) |
+| `the user must also allow the current switch` と表示される | 今の接続先の仮想スイッチも `--allow-switch` で許可する |
 
 ## 検証済みの範囲
 

@@ -177,7 +177,24 @@ func describe(w io.Writer, s session.State) {
 	if s.Permitted.Exec {
 		permitted += ", exec"
 	}
+	if s.Permitted.MaxCPU != 0 {
+		permitted += fmt.Sprintf(", up to %d processors", s.Permitted.MaxCPU)
+	}
+	if s.Permitted.MaxMemoryMB != 0 {
+		permitted += fmt.Sprintf(", up to %d MB of memory", s.Permitted.MaxMemoryMB)
+	}
 	fmt.Fprintf(w, "  permitted:  %s\n", permitted)
+	for _, l := range []struct {
+		name   string
+		values []string
+	}{
+		{"copy to VMs from", s.Permitted.CopyTo}, {"copy from VMs to", s.Permitted.CopyFrom},
+		{"ISO files in", s.Permitted.ISO}, {"switches", s.Permitted.Switches},
+	} {
+		if len(l.values) != 0 {
+			fmt.Fprintf(w, "  %s: %s\n", l.name, strings.Join(l.values, ", "))
+		}
+	}
 	if s.AuditLog == "" {
 		fmt.Fprintln(w, "  audit log:  none")
 	} else {

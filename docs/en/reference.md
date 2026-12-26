@@ -31,6 +31,7 @@ tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [
 tweezers credential set [--user NAME] [--password-stdin] VM
 tweezers credential delete VM
 tweezers credential list
+tweezers doctor [options]
 tweezers version
 tweezers help [COMMAND]
 ```
@@ -46,9 +47,9 @@ Table: Exit codes
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success, or help was printed |
-| 1 | The operation failed. For `call`, the tool returned an error |
+| 1 | The operation failed. For `call`, the tool returned an error. For `doctor`, there is an item with `error` |
 | 2 | Wrong usage (unknown option or subcommand, missing argument, missing `--mcp` and so on). For `call`, no tool was called |
-| 3 | The operation goes on. Get its result with `vm_operation_status` and its number (`call`) |
+| 3 | The operation goes on, or `vm_wait` did not reach the state in time. For the first, get the result with `vm_operation_status` and its number (`call`) |
 | 4 | There is no session, or the connection to it was lost (`session`, `tools`, `call`) |
 | 5 | Interrupted with Ctrl+C (`tools`, `call`) |
 
@@ -70,11 +71,20 @@ Table: Startup options
 | `--allow-power` | Off | Permit starting and stopping VMs, or [some of the actions](#permitting-some-of-the-actions) |
 | `--allow-checkpoint` | Off | Permit listing, creating and applying checkpoints, and deleting those that `tweezers` created, or [some of the actions](#permitting-some-of-the-actions) |
 | `--allow-exec` | Off | Permit running PowerShell with the stored accounts |
+| `--allow-copy-to DIR` | None | Permit copying files of this folder of the host to VMs. Repeatable |
+| `--allow-copy-from DIR` | None | Permit copying files of VMs into this folder of the host. Repeatable |
+| `--copy-limit SIZE` | `1GB` | Largest file that can be copied. Permits nothing by itself |
+| `--allow-iso DIR` | None | Permit inserting and ejecting the ISO files of this folder of the host. Repeatable |
+| `--max-cpu N` | None | Permit changing the number of virtual processors, up to N |
+| `--max-memory SIZE` | None | Permit changing the memory, up to this size |
+| `--allow-switch NAME` | None | Permit changing connections with the virtual switch of this name or ID. Repeatable |
 | `--hide-disabled-tools` | Off | Leave the tools that are not permitted out of the list of tools |
 | `--audit-log FILE` | None | Append the tool calls to this file ([audit log](#audit-log)) |
 | `--worker PATH` | The folder of `tweezers.exe` | Path of `tweezers-worker.exe` |
 
 - The value of `--allow-vm` is not case-sensitive. A value in the form of a GUID, 36 characters with hyphens, is compared only with the IDs of VMs, and any other value only with their names.
+- `DIR` is an absolute path that starts with a drive. The folders below it are included. A folder that does not exist is an error at startup.
+- `SIZE` is written like `512MB` or `4GB`. `1GB` is 1024 MB.
 - The permissions apply to all allowed VMs. To give VMs different ones, register several servers under different names.
 - The settings are fixed at startup. To change them, change the registration in the agent and start the server again.
 
@@ -86,7 +96,7 @@ Table: Values for the permitted actions
 
 | Target | Values |
 | --- | --- |
-| Power (`--allow-power`) | `start`, `shutdown`, `restart`, `turn_off` |
+| Power (`--allow-power`) | `start`, `shutdown`, `restart`, `turn_off`, `save`, `pause`, `resume` |
 | Checkpoints (`--allow-checkpoint`) | `list`, `create`, `apply`, `delete`, for the tools `vm_checkpoint_list` and so on |
 
 ```shell
@@ -142,7 +152,7 @@ Table: Operations of session
 Except for `session list`, `--session NAME` selects the session. Without it, the environment variable `TWEEZERS_SESSION` does, and without that the name is `default`. A name has up to 32 letters, digits, `.`, `_` and `-`.
 
 ```json
-{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[]}}
+{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[],"copy_to":[],"copy_from":[],"copy_limit_mb":1024,"iso":[],"max_cpu":0,"max_memory_mb":0,"switches":[]}}
 ```
 
 CodeBlock: Example of the output of session status
@@ -190,7 +200,7 @@ Table: Options of call
 
 ### credential
 
-Manages the accounts with which `vm_exec` signs in to the guests. An account is kept in the Windows Credential Manager of the user who runs the command, by the ID of the VM.
+Manages the accounts with which `vm_exec` and the copies of files sign in to the guests. An account is kept in the Windows Credential Manager of the user who runs the command, by the ID of the VM.
 
 Table: Operations of credential
 
@@ -211,6 +221,31 @@ Table: Options of credential set
 
 Write the options before the VM. There is no way to pass the password as an argument, because other programs can see command lines.
 
+### doctor
+
+Looks for problems in the settings and the environment, and prints one item per line to standard output. The [startup options](#options) can be added as they are. It changes nothing and does not try to sign in to a guest.
+
+Table: What is checked
+
+| Target | Check |
+| --- | --- |
+| Executables | The version, and whether the protocol of `tweezers-worker.exe` matches |
+| Rights | Whether it runs elevated, and whether it can connect to Hyper-V |
+| `--allow-vm`, `--allow-switch` | Values that are not found, and values that several have as their name |
+| Allowed VMs | State, heartbeat, integration services, and whether an account is stored |
+| Permitted folders | Whether they exist |
+| Audit log | Whether it can be written. If the file does not exist, it is not created, and only the folder is checked |
+
+```text
+ok      worker: protocol 6
+ok      Hyper-V: connected
+error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
+```
+
+CodeBlock: Example of the output of doctor
+
+Each line starts with `ok`, `warning` or `error`, and gives the remedy if there is a problem. The exit code is 1 if there is an `error`, and 0 otherwise. The settings of a running server are checked by the tool [tweezers_doctor](tools.md#tweezers_doctor).
+
 ### version
 
 `tweezers version` and `tweezers --version` print only the version to standard output.
@@ -223,8 +258,8 @@ Table: Specification of the MCP server
 | --- | --- |
 | Transport | Standard input and output. Standard output carries MCP messages only; diagnostics go to standard error |
 | Server name | `tweezers` |
-| Tools | 14. All of them are listed, permitted or not. With `--hide-disabled-tools`, only the permitted ones |
-| Resources | 7, `tweezers://help/<topic>` (`text/markdown`) |
+| Tools | 22. All of them are listed, permitted or not. With `--hide-disabled-tools`, only the permitted ones |
+| Resources | 10, `tweezers://help/<topic>` (`text/markdown`) |
 | End | Ends when standard input is closed. The processes that `tweezers` started end too |
 
 ### Guidance for the agent
@@ -243,7 +278,8 @@ With `--hide-disabled-tools`, tools that are not permitted are not in the list. 
 
 - `vm_power` offers only the permitted actions as choices of `action`.
 - `vm_operation_status` is left out if none of the tools for [long operations](tools.md#long-operations) is permitted.
-- `vm_list`, `vm_screenshot` and `tweezers_help` are always listed. `tweezers_help` tells that tools are hidden.
+- `vm_operation_cancel` is left out if neither `vm_exec` nor copying is permitted.
+- `vm_list`, `vm_info`, `vm_wait`, `vm_screenshot`, `tweezers_help` and `tweezers_doctor` are always listed. `tweezers_help` tells that tools are hidden.
 
 ### Processes
 
@@ -251,12 +287,12 @@ Table: Processes that tweezers starts
 
 | Process | Purpose |
 | --- | --- |
-| `tweezers-worker.exe` | Operating Hyper-V. One for the screen and input, one for power and checkpoints, each started when it is first needed |
-| `powershell.exe` | `vm_exec`. One per call |
+| `tweezers-worker.exe` | Operating Hyper-V. One for the screen and input, one for power, checkpoints and the configuration, each started when it is first needed |
+| `powershell.exe` | `vm_exec`, copies of files, and `powershell` of `vm_wait`. One per call (for `vm_wait`, one per try) |
 
-The process for the screen and input also reads the list of checkpoints, so that it does not wait until a checkpoint is created or applied.
+The process for the screen and input also reads the list of checkpoints and the information about VMs, so that they do not wait for other operations.
 
-If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do power and checkpoint operations. `vm_exec` runs one call at a time for each VM.
+If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do operations on power, checkpoints and the configuration. `vm_exec` and copies together run one call at a time for each VM.
 
 The time limit for an answer of `tweezers-worker.exe` starts when it is the turn of the call. When the limit is reached, `tweezers-worker.exe` is stopped and an error is returned.
 
@@ -285,10 +321,15 @@ Table: Content of detail
 | `tweezers_help` | Topic |
 | `vm_type` | Number of characters |
 | `vm_key` | Key |
-| `vm_mouse` | Action, position and wheel steps |
+| `vm_mouse` | Action, position, wheel steps and end of a drag |
+| `vm_wait` | The state to wait for |
 | `vm_power` | Action |
 | `vm_checkpoint_apply`, `vm_checkpoint_delete` | ID of the checkpoint |
+| `vm_dvd` | Action, ID of the drive and path of the ISO to insert |
+| `vm_configure` | Number of virtual processors and memory before and after the change |
+| `vm_network` | ID of the adapter, and IDs of the virtual switches before and after the change |
 | `vm_exec` | Size of the script in bytes |
+| `vm_copy_to`, `vm_copy_from` | Paths on the host and in the guest, and whether to replace. At the end, another line adds the size |
 | `vm_operation_status`, `vm_operation_cancel` | Number of the operation, or `unknown operation` if it was not found |
 | Calls whose arguments do not fit the input schema (all tools) | `invalid arguments` |
 
@@ -303,7 +344,7 @@ CodeBlock: Example of the audit log
 - If an operation fails, another line with `error` is appended. One call can therefore leave several lines; `call` tells which ones belong together.
 - If an operation fails after its number was returned, a line with the same `call` as the first one is appended too.
 - If the input was sent but the screen could not be read, a line with an `error` that starts with `the input was sent, but the screen could not be read` is appended too. The result for the caller is not an error.
-- Typed text and scripts are not recorded. Wrong arguments that may hold such text are replaced too, for example with `invalid key`.
+- Typed text, scripts and the contents of copied files are not recorded. Wrong arguments that may hold such text are replaced too, for example with `invalid key`.
 - For calls whose arguments do not fit the input schema, only the reason is recorded, not the values that were passed and not the names of unknown arguments. `vm` is recorded only if it was passed as a string.
 - `tweezers call` refuses wrong arguments before it sends them to the session, so they leave no record. Reading a resource is not recorded either.
 
@@ -319,11 +360,13 @@ Table: Verified scope
 | Registration with agents | Verified | See the [User Guide](user-guide.md#verified-scope) |
 | `session`, `tools` and `call` | Verified | See [Using tweezers from Agents That Cannot Register MCP Servers](cli-without-mcp.md#verified-scope) |
 | Operating VMs with the tools | Verified | See the [Tools Reference](tools.md#verified-scope) |
+| `doctor` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2) |
 
 ## Limitations
 
 - Windows x64 hosts only.
 - The user must be in Hyper-V Administrators or Administrators.
 - Use `tweezers.exe` and `tweezers-worker.exe` from the same release. If their protocols differ, an error is returned.
+- An elevated process cannot copy files.
 - `register` cannot print a VM name with `"` for `claude`, because PowerShell does not pass it correctly. Use the ID of the VM.
 - The audit log is not split by date or size.

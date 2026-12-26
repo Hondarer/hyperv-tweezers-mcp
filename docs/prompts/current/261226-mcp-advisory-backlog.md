@@ -1,7 +1,7 @@
 <!--
 生成元: MCP の調査報告 (agree-before-implement スキルの記法を参照)
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-26 18:54:14 JST
+最終更新日時: 2026-12-26 22:23:45 JST
 最終更新エージェント: claude code / セッション ID: df56df41-802d-4112-bb30-6d51568a626b (初版は Codex)
 稼働 OS: Windows
 上流文書: なし (対話での調査依頼と回答)
@@ -39,8 +39,8 @@ Table: 調査で見つかった問題と改善候補
 | BL-006 | B06 | ゲストの出力を全量保持する処理 | 静的確認 | 中 | 2〜3 | 対応済み |
 | BL-007 | B07 | 待ち時間に明示した 0 の受理 | 再現済み | 低 | 0.5 | 対応済み |
 | BL-008 | B08 | メモによるチェックポイントの所有判定 | 設計上の制約 | 中 | 2〜5 | 対応済み |
-| BL-009 | — | テスト作業と VM 管理の拡張 | 機能案 | 高 | 機能別 | 検討中 |
-| BL-010 | — | MCP クライアントとの連携 | 改善案 | 中 | 機能別 | 対応中 |
+| BL-009 | — | テスト作業と VM 管理の拡張 | 機能案 | 高 | 機能別 | 対応中 |
+| BL-010 | — | MCP クライアントとの連携 | 改善案 | 中 | 機能別 | 対応済み |
 | BL-011 | — | テスト用 VM の作成と削除 | 機能案 | 高 | 13〜25 (テンプレート方式) | 検討中 |
 
 ## BL-001 VM の ID と別の VM の名前の衝突
@@ -213,7 +213,7 @@ VM ID と作成時のチェックポイント ID の組で照合する案を検�
 
 [ツールの制限](../../ja/tools.md#制限) と利用例を照合しました。ホストのファイルやネットワークに及ぶ操作には、許可範囲の設計が必要です。
 
-継続作業での経緯と対処: 継続案件 [261226-advisory-adoption](261226-advisory-adoption-overview.md) の [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向) から [Q-031](261226-advisory-adoption-discussion.md#q-031-リモート-ホストの管理) で、機能ごとの採否を確認しました。採用する機能は [LADR-010](261226-advisory-adoption-lightadr.md#ladr-010-ファイル転送) から [LADR-016](261226-advisory-adoption-lightadr.md#ladr-016-linux-ゲストでのコマンド実行) に、対象外とする機能は [LADR-019](261226-advisory-adoption-lightadr.md#ladr-019-対象外とする機能) に記録しました。長い処理の返し方と SSH の経路も決まりました。
+継続作業での経緯と対処: 継続案件 [261226-advisory-adoption](261226-advisory-adoption-overview.md) の [Q-014](261226-advisory-adoption-discussion.md#q-014-ファイル転送の方向) から [Q-031](261226-advisory-adoption-discussion.md#q-031-リモート-ホストの管理) で、機能ごとの採否を確認しました。採用する機能は [LADR-010](261226-advisory-adoption-lightadr.md#ladr-010-ファイル転送) から [LADR-016](261226-advisory-adoption-lightadr.md#ladr-016-linux-ゲストでのコマンド実行) に、対象外とする機能は [LADR-019](261226-advisory-adoption-lightadr.md#ladr-019-対象外とする機能) に記録しました。長い処理の返し方と SSH の経路も決まりました。許可の細分化と長い処理の照会は段階 2、ファイル転送、情報、待機、画面の変化と領域、ドラッグ、ISO、電源、CPU とメモリ、ネットワークは段階 3 で対策しました。Linux でのコマンド実行は段階 4 で扱います。
 
 ### 影響範囲とリスク
 
@@ -256,7 +256,7 @@ Table: 用途別の機能案と単独で実装する場合の工数
 
 `internal/tools/tools.go` と `internal/tools/manage.go` を調べました。無効なツールも登録するのは、有効化の手順をエラーで案内するためです。既存の利用方法への影響を確認してから変更します。
 
-継続作業での経緯と対処: 継続案件 [261226-advisory-adoption](261226-advisory-adoption-overview.md) の [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約) から [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド) で、項目ごとの採否を確認し、採用が決まりました ([LADR-005](261226-advisory-adoption-lightadr.md#ladr-005-ワーカーへの要求の順序と進捗)、[LADR-017](261226-advisory-adoption-lightadr.md#ladr-017-入力スキーマ結果ツールの一覧注釈))。診断は [LADR-020](261226-advisory-adoption-lightadr.md#ladr-020-診断) に記録しました。需要の確認が必要とした機能は、対象外とします ([LADR-019](261226-advisory-adoption-lightadr.md#ladr-019-対象外とする機能))。 入力スキーマは段階 1、構造化した結果、ツール一覧、注釈、進捗通知は段階 2 で対策しました。診断は段階 3 で扱います。
+継続作業での経緯と対処: 継続案件 [261226-advisory-adoption](261226-advisory-adoption-overview.md) の [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約) から [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド) で、項目ごとの採否を確認し、採用が決まりました ([LADR-005](261226-advisory-adoption-lightadr.md#ladr-005-ワーカーへの要求の順序と進捗)、[LADR-017](261226-advisory-adoption-lightadr.md#ladr-017-入力スキーマ結果ツールの一覧注釈))。診断は [LADR-020](261226-advisory-adoption-lightadr.md#ladr-020-診断) に記録しました。需要の確認が必要とした機能は、対象外とします ([LADR-019](261226-advisory-adoption-lightadr.md#ladr-019-対象外とする機能))。 入力スキーマは段階 1、構造化した結果、ツール一覧、注釈、進捗通知は段階 2、診断は段階 3 で対策しました。
 
 ### 影響範囲とリスク
 

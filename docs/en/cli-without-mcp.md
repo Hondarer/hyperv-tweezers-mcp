@@ -135,6 +135,18 @@ Images are saved with consecutive numbers in the folder of the session, which on
 
 The [exit code](reference.md#exit-codes) tells whether the call succeeded. Errors of tools are printed to standard error. For the outcome of a script of `vm_exec`, see `failed` and `exit_code` in the result.
 
+### Results of waiting
+
+If the VM does not reach the state in time, `vm_wait` ends with exit code 3. Repeat it until the exit code is 0 or 1. It returns no number: run the same command again.
+
+```shell
+tweezers call vm_power vm=my-test-vm action=start
+tweezers call vm_wait vm=my-test-vm until=powershell --field reached
+tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_path=C:\Temp\setup.msi
+```
+
+CodeBlock: Example of waiting for the start and then copying a file
+
 ### Results of long operations
 
 An operation that takes longer than 50 seconds [returns a number and goes on](tools.md#long-operations). The JSON with the number is printed then, and the exit code is 3. Get the result with the number.
@@ -148,7 +160,7 @@ CodeBlock: Example of getting the number and the result of a long operation
 
 - While the operation goes on, `vm_operation_status` ends with exit code 3 too. Repeat it until the exit code is 0 or 1.
 - If the value for `--field` is not there yet, nothing is printed to standard output, the JSON of the result is printed to standard error, and the exit code is 3. This tells it apart from an empty output.
-- The numbers and results are lost when the session ends. A running `vm_exec` is stopped.
+- The numbers and results are lost when the session ends. A running `vm_exec` or copy is stopped.
 
 ## Handling secrets
 
@@ -158,7 +170,7 @@ CodeBlock: Example of getting the number and the result of a long operation
 
 ## Elevated terminals
 
-If you are not in Hyper-V Administrators, start the session in a terminal opened as administrator. The agent does not need to be elevated.
+If you are not in Hyper-V Administrators, start the session in a terminal opened as administrator. The agent does not need to be elevated. An elevated session cannot copy files.
 
 > [!WARNING]
 > While an elevated session runs, every program that runs as the same user can operate the permitted VMs without elevation. If you can, [join Hyper-V Administrators](user-guide.md#requirements) and use it without elevation.
@@ -176,7 +188,7 @@ Table: Symptoms and remedies
 | `is running already` | Use the running session, or end it with `tweezers session stop` |
 | `is not taken from the command line` | Pass `text` and `script` with `@FILE`, `@-` or `--json` |
 | `other users can use` | Set `TWEEZERS_SESSION_DIR` to a folder that only you can use |
-| The exit code is 3 | The operation goes on. [Get the result with its number](#results-of-long-operations) |
+| The exit code is 3 | The operation goes on. [Get the result with its number](#results-of-long-operations). For `vm_wait`, [wait again](#results-of-waiting) |
 | Characters in a result of `vm_exec` are garbled | Run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` in PowerShell before the call |
 
 For errors of the tools, see the [User Guide](user-guide.md#troubleshooting).
@@ -190,8 +202,10 @@ Table: Verified scope
 | Conversion and checks of arguments, output of results, saving and deleting images, exit codes | Verified | Automated tests |
 | Permission checks and audit log are the same as with MCP | Verified | Automated tests |
 | Starting a session, and ending it with Ctrl+C, by closing the terminal and with `session stop` | Verified | Runs on Windows 11 |
-| Operating VMs (all tools except `vm_operation_status` and `vm_operation_cancel`, including `@FILE`, `@-`, `--json` and `--image`) | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2). Input was checked on the sign-in screen |
+| Operating VMs (`vm_list`, `vm_screenshot`, `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` and `vm_exec`, including `@FILE`, `@-`, `--json` and `--image`) | Verified | Real machine (Windows 11 host, not elevated; Windows 11 guest, generation 2). Input was checked on the sign-in screen |
 | Number of a `vm_exec` that takes longer than 50 seconds, exit code 3, result with `vm_operation_status`, `--field` of the tools that return an image | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2) |
+| Exit code 3 when `vm_wait` does not reach the state in time | Verified | Automated tests |
+| `vm_info`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_copy_to` and `vm_copy_from` with `tweezers call` | Unverified | On a real machine they were called through MCP ([Tools Reference](tools.md#verified-scope)) |
 | `vm_operation_cancel` | Verified | Automated tests. On a real machine it was called through MCP ([Tools Reference](tools.md#verified-scope)) |
 | Using an elevated session from a shell that is not elevated | Verified | Same as above. Listing VMs, reading the screen, saving images, refusal of what is not permitted, and deletion of the images at the end |
 

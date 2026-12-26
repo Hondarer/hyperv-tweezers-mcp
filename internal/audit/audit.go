@@ -51,6 +51,14 @@ func Open(path string) (*Logger, error) {
 	return &Logger{f: f}, nil
 }
 
+// Path returns the configured file name, or an empty string when logging is off.
+func (l *Logger) Path() string {
+	if l == nil {
+		return ""
+	}
+	return l.f.Name()
+}
+
 // Write adds r with the current time.
 func (l *Logger) Write(r Record) error {
 	if l == nil {

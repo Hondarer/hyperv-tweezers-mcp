@@ -12,10 +12,14 @@ For startup options, subcommands, the behavior of the MCP server and the audit l
 - [Tool list](#tool-list)
 - [Usage guide](#usage-guide)
 - [Screen and input](#screen-and-input)
+- [State and waiting](#state-and-waiting)
 - [Power](#power)
 - [Checkpoints](#checkpoints)
+- [Changing the configuration](#changing-the-configuration)
 - [Running commands in the guest](#running-commands-in-the-guest)
+- [Copying files](#copying-files)
 - [Following and stopping long operations](#following-and-stopping-long-operations)
+- [Diagnosis](#diagnosis)
 - [Verified scope](#verified-scope)
 - [Limitations](#limitations)
 
@@ -37,7 +41,7 @@ Table: Form of the results
 
 | Form | Tools |
 | --- | --- |
-| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_exec`, `vm_operation_status`, `vm_operation_cancel` |
+| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_info`, `vm_wait`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_exec`, `vm_copy_to`, `vm_copy_from`, `vm_operation_status`, `vm_operation_cancel`, `tweezers_doctor` |
 | JSON in `structuredContent`, and a text that states the result | `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
 | Screen: a text with the size, a text with JSON and a PNG image, in this order in `content` | `vm_screenshot`, `vm_type`, `vm_key`, `vm_mouse` |
 | Markdown text | `tweezers_help` |
@@ -51,8 +55,11 @@ Table: JSON of the tools that return the screen
 | `vm` | Name of the VM |
 | `sent` | `true` for the input tools: the input was sent |
 | `typed` | For `vm_type`: `characters` if the text was sent as characters, or the layout (`us`, `jp`) whose keys were pressed |
-| `width`, `height` | Size of the screen in pixels |
+| `width`, `height` | Size of the whole screen in pixels |
+| `image` | Number of the image, for [waiting for the next change](#waiting-for-the-next-change) |
 | `settled` | After [waiting for a still screen](#waiting-for-a-still-screen), whether it stopped changing |
+| `changed` | For `vm_screenshot` with `changed_since`, whether the screen changed |
+| `region` | For `vm_screenshot` with a region, its `x`, `y`, `width` and `height` |
 | `screen_error` | Why the screen could not be read after the input |
 
 Fields that do not apply are left out.
@@ -69,7 +76,13 @@ Tools that are not permitted are listed too. Calling one returns an error that n
 
 ### Long operations
 
-`vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete` and `vm_exec` answer within 50 seconds after the call, so that agents that wait only for a limited time get an answer too. The time that a call waits for its turn is part of the 50 seconds. If the operation is not finished by then, it goes on and the answer is its number.
+The following tools answer within 50 seconds after the call.
+
+- `vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete`
+- `vm_dvd`, `vm_configure`, `vm_network`
+- `vm_exec`, `vm_copy_to`, `vm_copy_from`
+
+This way, agents that wait only for a limited time get an answer too. The time that a call waits for its turn is part of the 50 seconds. If the operation is not finished by then, it goes on and the answer is its number.
 
 ```mermaid
 sequenceDiagram
@@ -94,8 +107,8 @@ Table: JSON that the tools for long operations share
 | `state` | `done`, `running`, or `waiting` (for its turn; it has not started) |
 | `operation` | Number of an operation that is not finished, the same as `call` in the [audit log](reference.md#audit-log) |
 | `elapsed_seconds` | Seconds since the call, if the operation is not finished |
-| `percent` | How much is done according to Hyper-V, if the operation is not finished. Left out if it is not known |
-| `message` | The result, or what to do next. Left out when `vm_exec` or `vm_checkpoint_create` is finished |
+| `percent` | How much is done, if the operation is not finished. For a copy, it is calculated from the bytes sent; for the others, Hyper-V reports it. Left out if it is not known |
+| `message` | The result, or what to do next. Left out when a finished operation returns its result in other fields |
 
 ```json
 {
@@ -109,13 +122,13 @@ Table: JSON that the tools for long operations share
 CodeBlock: Example of a result with a number
 
 - Get the result with [vm_operation_status](#vm_operation_status). Calling the first tool again does the operation twice.
-- After its number was returned, an operation goes on even if the call or the connection ends. When `tweezers` or the session ends, the numbers and results are lost and a running `vm_exec` is stopped. Hyper-V completes its operations.
-- If the call is canceled before the number was returned, `vm_exec` is stopped. Power and checkpoint operations are completed if Hyper-V was already asked for them.
+- After its number was returned, an operation goes on even if the call or the connection ends. When `tweezers` or the session ends, the numbers and results are lost and a running `vm_exec` or copy is stopped. Hyper-V completes its operations.
+- If the call is canceled before the number was returned, `vm_exec` and copies are stopped. Operations on power, checkpoints and the configuration are completed if Hyper-V was already asked for them.
 - Up to 20 operations whose number was returned can be unfinished. Further long operations are refused until one of them is finished.
 
 #### Progress notifications
 
-An agent that passes a `progressToken` with the call gets a progress notification of MCP every 5 seconds while it waits. `progress` is the time in seconds. `message` tells whether the operation waits for its turn or runs and, if known, how much is done, such as `running in Hyper-V: 50%`. This can jump and does not tell the time that is left.
+An agent that passes a `progressToken` with the call gets a progress notification of MCP every 5 seconds while it waits. `progress` is the time in seconds. `message` tells whether the operation waits for its turn or runs and, if known, how much is done, such as `running in Hyper-V: 50%` or `copying: 50%`. This can jump and does not tell the time that is left.
 
 ### Waiting for a still screen
 
@@ -123,11 +136,19 @@ After sending the input, the input tools wait until the screen stops changing, a
 
 If the input was sent but the screen could not be read, the result is not an error but a text that starts with `The input was sent, but the screen could not be read`. This keeps the agent from repeating the input.
 
+#### Waiting for the next change
+
+The tools that return the screen put the number of the image in `image` of the JSON. Pass this number to `vm_screenshot` in `changed_since` to wait until the screen differs from that image and is still again. Use this to wait on the screen for the end of something that takes long. With the number of the image after an operation, changes between the calls are noticed too.
+
+- If nothing changes in time, `changed` is `false` and the screen at that moment is returned.
+- Very small changes, such as a blinking cursor, are ignored.
+- The newest 8 images can be used. An unknown number is an error; take a new screenshot then.
+
 ### Order of inputs
 
 `vm_type`, `vm_key` and `vm_mouse` send one input at a time to a VM. The next one waits until the one before it has returned its screen, so the returned screen does not show the input of another call. Inputs from other `tweezers` processes of the same user wait too.
 
-`vm_screenshot`, `vm_exec`, and power and checkpoint operations do not wait for them.
+`vm_screenshot`, `vm_exec`, copies, and operations on power, checkpoints and the configuration do not wait for them.
 
 ### Tool annotations
 
@@ -137,10 +158,10 @@ Table: Tool annotations
 
 | Annotation | Tools |
 | --- | --- |
-| `readOnlyHint: true` | `tweezers_help`, `vm_list`, `vm_screenshot`, `vm_checkpoint_list`, `vm_operation_status` |
+| `readOnlyHint: true` | `tweezers_help`, `tweezers_doctor`, `vm_list`, `vm_info`, `vm_wait`, `vm_screenshot`, `vm_checkpoint_list`, `vm_operation_status` |
 | `destructiveHint: false` | `vm_checkpoint_create` |
-| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_exec`, `vm_operation_cancel` |
-| `openWorldHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_exec`. What they do in the guest can reach other machines and services |
+| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_exec`, `vm_copy_to`, `vm_copy_from`, `vm_operation_cancel` |
+| `openWorldHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_exec`, `vm_network`. What they do in the guest can reach other machines and services |
 
 ## Tool list
 
@@ -152,18 +173,26 @@ Table: Tool list
 | --- | --- | --- |
 | `tweezers_help` | Return the usage guide | None |
 | `vm_list` | List the allowed VMs and their state | None |
-| `vm_screenshot` | Return the screen as an image | None |
+| `vm_info` | Return the state and configuration of a VM | None |
+| `vm_wait` | Wait until a VM has a given state | None |
+| `vm_screenshot` | Return the screen as an image; wait until it changes | None |
 | `vm_type` | Type text | `--allow-input` |
 | `vm_key` | Press a key or a combination | `--allow-input` |
-| `vm_mouse` | Move the mouse, click, scroll | `--allow-input` |
-| `vm_power` | Start, shut down, restart or turn off | `--allow-power` |
+| `vm_mouse` | Move the mouse, click, scroll, drag | `--allow-input` |
+| `vm_power` | Start, shut down, restart, turn off, save, pause or resume | `--allow-power` |
 | `vm_checkpoint_list` | List the checkpoints | `--allow-checkpoint` |
 | `vm_checkpoint_create` | Create a checkpoint | `--allow-checkpoint` |
 | `vm_checkpoint_apply` | Return to the state of a checkpoint | `--allow-checkpoint` |
 | `vm_checkpoint_delete` | Delete a checkpoint that `tweezers` created | `--allow-checkpoint` |
+| `vm_dvd` | Insert and eject ISO files | `--allow-iso` |
+| `vm_configure` | Change the number of virtual processors and the memory | `--max-cpu`, `--max-memory` |
+| `vm_network` | Change the connection of a network adapter | `--allow-switch` |
 | `vm_exec` | Run a PowerShell script in a Windows guest | `--allow-exec` |
+| `vm_copy_to` | Copy a file from the host to a Windows guest | `--allow-copy-to` |
+| `vm_copy_from` | Copy a file from a Windows guest to the host | `--allow-copy-from` |
 | `vm_operation_status` | Return the state or the result of a long operation | None |
-| `vm_operation_cancel` | Stop a `vm_exec` that became a long operation | `--allow-exec` |
+| `vm_operation_cancel` | Stop a `vm_exec` or a copy that became a long operation | The option of the first tool |
+| `tweezers_doctor` | Look for problems in the settings and the environment | None |
 
 `--allow-power` and `--allow-checkpoint` can [permit some of the actions](reference.md#permitting-some-of-the-actions).
 
@@ -187,8 +216,12 @@ Table: Topics
 | `input` | Screen and coordinates, text, keys, mouse, Linux guests, sign-in screen, UAC prompts |
 | `power` | Power operations and checkpoints |
 | `exec` | Running PowerShell in a Windows guest |
+| `files` | Copying files to and from a Windows guest |
+| `wait` | State of a VM, waiting for a state or a change of the screen, diagnosis |
+| `configure` | ISO files, virtual processors, memory and network |
 | `policy` | What is permitted, and what to do when a call is refused |
 | `limits` | Limits, and what is not possible |
+| `shell` | `tweezers call`, for agents that cannot use MCP |
 
 `overview` and `limits` start with a table of the version, the permitted operations and the limits. The names given with `--allow-vm` are not shown.
 
@@ -204,7 +237,18 @@ Table: Result of vm_list
 | --- | --- |
 | `vms` | Array of VMs, each with `id`, `name` and `state` |
 | `hidden` | Number of VMs on the host that are not allowed |
-| `permitted` | What is permitted besides reading the screen. `input` and `exec` are booleans, `power` and `checkpoint` arrays of the permitted actions |
+| `permitted` | What is permitted besides reading the screen, as in the table below |
+
+Table: Content of permitted
+
+| Field | Description |
+| --- | --- |
+| `input`, `exec` | Whether it is permitted |
+| `power`, `checkpoint` | Array of the permitted actions |
+| `copy_to`, `copy_from`, `iso` | Array of the permitted folders of the host |
+| `copy_limit_mb` | Largest file that can be copied, in MB |
+| `max_cpu`, `max_memory_mb` | Upper limits for the number of virtual processors and the memory in MB. 0 if changing them is not permitted |
+| `switches` | Array of the permitted virtual switches |
 
 `state` is `running`, `off`, `saved`, `paused`, `starting` or `stopping`. Any other state is shown as `other (number)`.
 
@@ -212,7 +256,11 @@ Table: Result of vm_list
 {
   "vms": [{"id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "name": "my-test-vm", "state": "running"}],
   "hidden": 2,
-  "permitted": {"input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": []}
+  "permitted": {
+    "input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": [],
+    "copy_to": ["C:\\work\\to-vm"], "copy_from": [], "copy_limit_mb": 1024,
+    "iso": [], "max_cpu": 0, "max_memory_mb": 0, "switches": []
+  }
 }
 ```
 
@@ -228,8 +276,13 @@ Table: Arguments of vm_screenshot
 | --- | --- | --- | --- |
 | `vm` | string | Yes | Name or ID of the VM |
 | `wait` | boolean | | If `true`, [wait for a still screen](#waiting-for-a-still-screen). Default `false` |
+| `changed_since` | string | | Number of an earlier image. [Wait until the screen differs from it](#waiting-for-the-next-change) |
+| `timeout_seconds` | integer | | Seconds to wait for a change with `changed_since`, 1 to 50. 10 if left out |
+| `x`, `y`, `width`, `height` | integer | | The region to return, in pixels. Give all four together. A region that reaches outside the screen is an error |
 
 The text gives the name of the VM and the size of the screen in pixels, such as `my-test-vm: 1024x768 pixels`. The next text gives the same as [JSON](#form-of-the-results).
+
+With a region, only that part is returned, in its original size. Together with `changed_since`, only changes in it count. The position for [vm_mouse](#vm_mouse) is the position in the image plus `x` and `y` of the region. The first text also gives the values to add.
 
 ### vm_type
 
@@ -333,10 +386,78 @@ Table: Arguments of vm_mouse
 | `vm` | string | Yes | Name or ID of the VM |
 | `x` | integer | Yes | Pixels from the left edge of the screen, which is 0 |
 | `y` | integer | Yes | Pixels from the top edge of the screen, which is 0 |
-| `action` | string | Yes | `move`, `click`, `double_click`, `right_click` or `scroll` |
+| `action` | string | Yes | `move`, `click`, `double_click`, `right_click`, `scroll` or `drag` |
+| `to_x`, `to_y` | integer | | End of the `drag`. Required for `drag` |
 | `scroll` | integer | | Wheel steps for `scroll`. Positive is up, negative is down. -50 to 50, not 0 |
 
 A position outside the screen is an error.
+
+`drag` presses the left button at `x` and `y`, moves to the end within about 0.5 seconds, and releases the button.
+
+## State and waiting
+
+### vm_info
+
+Returns the state and configuration of a VM. The only argument is `vm`. It changes nothing.
+
+Table: Result of vm_info
+
+| Field | Description |
+| --- | --- |
+| `state`, `generation`, `version` | State, generation and configuration version |
+| `started`, `uptime_seconds` | When the VM started, and for how many seconds it has run. Only while it runs |
+| `cpu` | Number of virtual processors |
+| `memory` | `mode` (`dynamic` or `static`), `startup_mb`, `minimum_mb`, `maximum_mb` and `assigned_mb` (assigned now) |
+| `heartbeat` | Heartbeat of the integration services, such as `ok`, `no_contact` or `off` |
+| `services` | Names of the integration services, and whether they are enabled |
+| `networks` | ID and name of each network adapter, whether it is connected, and ID and name of the virtual switch |
+| `disks` | Type of each virtual disk, its largest size and the size it uses on the host, in bytes |
+| `dvds` | ID and state of each DVD drive: `empty`, `allowed` (an ISO of a permitted folder, with its `path`) or `other` |
+| `checkpoints` | Type of the checkpoints, and the setting for creating them automatically |
+| `reported_by_guest` | Name and version of the operating system, computer name and IP addresses |
+| `unavailable` | Names of the items that could not be read |
+
+- Programs in the guest can change the values in `reported_by_guest`. Do not use them for decisions about safety.
+- The paths of the disks, the paths of ISO files that are not permitted and the notes of the VM are not returned.
+- `reported_by_guest` cannot be read while the VM is off.
+
+### vm_wait
+
+Waits until a VM has a given state.
+
+Table: Arguments of vm_wait
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `until` | string | Yes | The state to wait for (table below) |
+| `since` | string | | `started` before the restart. Required for `restarted`, and not possible for the others |
+| `timeout_seconds` | integer | | Seconds to wait, 1 to 50. 50 if left out |
+
+Table: Values of until
+
+| Value | Reached when |
+| --- | --- |
+| `running`, `off` | The VM has this state |
+| `heartbeat` | The VM runs, and the heartbeat of the integration services is normal |
+| `restarted` | The VM started after `since`, and the heartbeat is normal |
+| `screen` | The screen can be read and has not changed for 0.6 seconds |
+| `powershell` | PowerShell Direct can connect with the stored account. Needs `--allow-exec`, `--allow-copy-to` or `--allow-copy-from` |
+
+`reached` in the result is `true` if the VM got to the state, and `false` if it did not in time. `false` is not an error; call the tool again to wait longer. The result also has the last `state`, `heartbeat` and `started`.
+
+If the guest refuses the sign-in, `powershell` returns an error at once, because repeating it could lock the account. A guest also refuses a correct account while it shuts down or restarts. After a restart, wait for `restarted` or `heartbeat` first.
+
+Wait for the end of a restart as follows.
+
+1. Call `vm_power` with `restart`. `started` in the result is when the VM had started before the restart.
+2. Call `vm_wait` with `until` set to `restarted` and `since` set to that value. Repeat it until `reached` is `true`.
+
+```json
+{"vm": "my-test-vm", "until": "restarted", "since": "2026-12-23T09:15:02+09:00"}
+```
+
+CodeBlock: Arguments that wait for the end of a restart
 
 ## Power
 
@@ -355,12 +476,16 @@ Table: Actions of vm_power
 
 | Action | Effect |
 | --- | --- |
-| `start` | Start the VM, or resume a saved one. Returns when the VM runs; the guest may still be starting |
+| `start` | Start the VM. A saved VM continues where it was. Returns when the VM runs; the guest may still be starting |
 | `shutdown` | Ask the guest to shut down, and wait until the VM is off. The guest may refuse, for example because of unsaved work |
-| `restart` | Ask the guest to restart. Returns when the guest accepted it |
+| `restart` | Ask the guest to restart. Returns when the guest accepted it. Pass `started` of the result to [vm_wait](#vm_wait) to wait for the end |
 | `turn_off` | Cut the power. Unsaved data is lost |
+| `save` | Save the memory to the disk of the host and stop the VM. `start` continues |
+| `pause` | Stop the VM and keep its memory in the host |
+| `resume` | Let a paused VM continue |
 
 `shutdown` and `restart` need the shutdown integration service in the guest. It is not available while the guest starts.  
+While a VM is paused, reading the screen, input, `start`, `shutdown` and `restart` are errors. Use `resume` first.  
 While a power or checkpoint operation is waiting, the screen tools can still be used.
 
 ## Checkpoints
@@ -416,6 +541,77 @@ Deletes a checkpoint. The arguments are `vm` and `checkpoint`. The current state
 
 Only checkpoints that `tweezers` created (`own` is `true`) can be deleted. Hyper-V may still merge the disks after the deletion.
 
+## Changing the configuration
+
+These tools change the configuration of a VM. They run as [long operations](#long-operations) and wait for up to 300 seconds. They cannot be stopped once they have started.
+
+### vm_dvd
+
+Inserts an ISO file into a DVD drive, or ejects it.
+
+Table: Arguments of vm_dvd
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `action` | string | Yes | `insert` or `eject` |
+| `iso` | string | | Absolute path on the host of the ISO file to insert. Required for `insert`, and not possible for `eject` |
+
+- Files with the extension `.iso` in the folders permitted with [--allow-iso](reference.md#options) can be inserted. Links are checked by the path they lead to.
+- `insert` takes a drive that holds an ISO of a permitted folder, or else an empty drive. In the first case, it replaces the ISO. Drives with other ISO files are not used.
+- If the VM has no drive, one is added and `drive_added` in the result is `true`. The drive stays after the ejection. A VM of generation 1 must be off for this.
+- `eject` ejects all ISO files of the permitted folders. If there is none, the call is an error.
+
+> [!NOTE]
+> When an ISO is inserted, Hyper-V adds entries to the access rights of the file so that the VM can read it.
+
+### vm_configure
+
+Changes the number of virtual processors and the memory of a VM that is off. It does not work while the VM runs, is paused or is saved.
+
+Table: Arguments of vm_configure
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `cpu` | integer | | Number of virtual processors, up to `--max-cpu` |
+| `memory_mode` | string | | `dynamic` or `static` |
+| `memory_startup_mb` | integer | | Memory at the start in MB. The fixed size for `static` |
+| `memory_minimum_mb`, `memory_maximum_mb` | integer | | Minimum and maximum of dynamic memory in MB. Not possible for `static` |
+
+- What is left out stays as it is. If nothing is given, the call is an error.
+- The arguments for the memory need `--max-memory`, and all given values must be within it. The values are multiples of 2, with minimum <= startup <= maximum.
+- To change to `static`, give `memory_startup_mb`. To change to `dynamic`, give all three values.
+
+`before` and `after` in the result hold all these values before and after the change. To return, call the tool again with the values in `before`. If a value in `before` is above the limit, the tool cannot return to it. Use Hyper-V Manager then.
+
+```json
+{
+  "state": "done",
+  "before": {"cpu": 4, "memory_mode": "dynamic", "memory_startup_mb": 4096, "memory_minimum_mb": 512, "memory_maximum_mb": 8192},
+  "after": {"cpu": 2, "memory_mode": "static", "memory_startup_mb": 2048}
+}
+```
+
+CodeBlock: Example of a result of vm_configure
+
+### vm_network
+
+Connects a network adapter to a virtual switch, or disconnects it. The VM can be running or off.
+
+Table: Arguments of vm_network
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `action` | string | Yes | `connect` or `disconnect` |
+| `switch` | string | | Name or ID of the virtual switch to connect to. Required for `connect`, and not possible for `disconnect` |
+| `adapter` | string | | Name or ID of the adapter, from [vm_info](#vm_info). Can be left out if there is only one |
+
+- Both the new switch and the one that the adapter is connected to must be permitted with [--allow-switch](reference.md#options). An adapter cannot be disconnected from a switch that is not permitted either.
+- `before` and `after` in the result hold the names of the switches. They are left out while the adapter is disconnected.
+- Other settings of the adapter, such as the VLAN, stay as they are.
+
 ## Running commands in the guest
 
 ### vm_exec
@@ -447,7 +643,7 @@ Table: Result of vm_exec
 - `stdout` and `stderr` hold up to 50000 characters each. The rest is dropped, but the script runs to its end.
 - Even if `failed` is `false`, a program may have failed. Check `exit_code` and `stderr` too.
 - Each call uses a new session, so variables and the current directory do not remain for the next call.
-- Calls for the same VM run one at a time, in turn. The time that a call waits is not part of `timeout_seconds`.
+- Calls for the same VM, including [copies of files](#copying-files), run one at a time, in turn. The time that a call waits is not part of `timeout_seconds`.
 - What `Write-Host` shows is not returned.
 - When the time limit is reached, the session is closed and an error is returned. The output so far is lost. Programs that the script started may still run.
 
@@ -460,6 +656,44 @@ Table: Result of vm_exec
 ```
 
 CodeBlock: Example of a result of vm_exec
+
+## Copying files
+
+These tools copy one file to or from a running Windows guest. They use the same account as `vm_exec` and PowerShell Direct, so the guest needs no network.
+
+Table: Arguments of vm_copy_to and vm_copy_from
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `vm` | string | Yes | Name or ID of the VM |
+| `host_path` | string | Yes | Absolute path of the file on the host, in a permitted folder |
+| `guest_path` | string | Yes | Absolute path of the file in the guest, starting with a drive, such as `C:\Temp\setup.msi` |
+| `overwrite` | boolean | | If `true`, replace a file of the same name at the destination. By default `false`, and such a file is an error |
+
+`bytes` in the result is the size, and `sha256` the hash.
+
+```json
+{"state": "done", "bytes": 1048576, "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"}
+```
+
+CodeBlock: Example of a result of a copy
+
+- The folder at the destination is not created. If it does not exist, the call is an error. To copy a folder, put it in a zip file.
+- The destination is written under a temporary name and gets its own name only after the SHA-256 matched. A partial file never appears under that name.
+- [--copy-limit](reference.md#options) sets the largest size.
+- After 50 seconds, it [returns a number and goes on](#long-operations). There is no limit for the whole time, but a copy that makes no progress for 60 seconds is ended.
+- After a failure or a stop, the temporary file is deleted. If the connection to the guest was lost, it can remain in the guest. The error gives its name then.
+- An elevated `tweezers` refuses to copy, so that files are not read or written with elevated rights.
+
+### vm_copy_to
+
+Copies a file of the host to the guest. `host_path` is a file in a folder permitted with [--allow-copy-to](reference.md#options).
+
+### vm_copy_from
+
+Copies a file of the guest to the host. `host_path` is the full path of the new file, including its name, in a folder permitted with [--allow-copy-from](reference.md#options).
+
+Files that another program in the guest is writing, such as logs, can be copied if that program shares them. The copy has the size that the file had at the start.
 
 ## Following and stopping long operations
 
@@ -482,12 +716,30 @@ Table: Arguments of vm_operation_status
 
 ### vm_operation_cancel
 
-Stops a script of `vm_exec`. The only argument is `operation`. `message` in the result says that it was stopped.
+Stops a script of `vm_exec` or a copy of a file. The only argument is `operation`, and the permission of the first tool is needed. `message` in the result says that it was stopped.
 
-- A script that waits for its turn does not start.
+- A script or copy that waits for its turn does not start.
 - The output of a stopped script is lost. Programs that it started may still run.
-- `vm_operation_status` returns an error for a stopped script, which says that it was stopped.
-- Power and checkpoint operations and finished operations cannot be stopped. The call is an error.
+- After a copy was stopped, the file at the destination is as it was before.
+- `vm_operation_status` returns an error for a stopped operation, which says that it was stopped.
+- Operations on power, checkpoints and the configuration, and finished operations, cannot be stopped. The call is an error.
+
+## Diagnosis
+
+### tweezers_doctor
+
+Checks the settings and the environment of the running `tweezers`, and returns the problems and their remedies. It has no arguments. It changes nothing and does not try to sign in to a guest. The command [tweezers doctor](reference.md#doctor) checks the same.
+
+Table: Elements of checks
+
+| Field | Description |
+| --- | --- |
+| `item` | What was checked |
+| `status` | `ok`, `warning` or `error` |
+| `detail` | What was found |
+| `fix` | The remedy; empty if there is none |
+
+It also returns the values of `--allow-vm` and `--allow-switch` that were not found. It does not return the names of VMs that are not allowed.
 
 ## Verified scope
 
@@ -526,6 +778,18 @@ Table: Verified scope
 | Symbol keys of `vm_key` in a Linux guest with the US layout | Verified | Same host. Text console of Ubuntu 22.04, generation 2. The 11 of `us`, with and without `shift` |
 | Ctrl with a symbol key in a Linux guest, and symbol keys of `us` in a Windows guest with the US layout | Unverified | None |
 | Other Linux distributions | Unverified | None |
+| `vm_info` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows guest, generation 2), with the VM running and off |
+| All states of `vm_wait`, including `powershell` right after the start and after a restart, and ending with a wrong password | Verified | Same as above |
+| `drag` of `vm_mouse`; region and `changed_since` of `vm_screenshot` | Verified | Same as above. Text in the box of the sign-in screen was selected by dragging |
+| `save`, `pause` and `resume` of `vm_power`, and refusal of operations while paused | Verified | Same as above |
+| Inserting, replacing and ejecting with `vm_dvd`, and adding a drive | Verified | Same as above, with the VM running and off |
+| Changing the number of virtual processors and the memory, static and dynamic, with `vm_configure`, and changing them back | Verified | Same as above |
+| Switching, disconnecting and connecting again with `vm_network` | Verified | Same as above. Switching with the VM off; disconnecting and connecting again also while it ran |
+| Copying files in both directions: Japanese names, refusing to replace, a log in use, the number of a copy that takes longer than 50 seconds, stopping, equal contents | Verified | Same as above, with a file of 330 MB, at 3 to 7 MB/s |
+| `tweezers_doctor` | Verified | Automated tests. The command that checks the same was run on a real machine |
+| Refusing copies in an elevated process | Verified | Automated tests |
+| `vm_info`, `vm_dvd` and `vm_network` with a VM of generation 1 | Unverified | None |
+| `vm_info` and `vm_network` with a VM that has physical disks or several network adapters | Unverified | None |
 
 ## Limitations
 
@@ -543,8 +807,11 @@ Table: Verified scope
 - `vm_exec` works only with Windows guests. Programs that write UTF-8 to a console with another code page can return garbled text.
 - `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
 - If a script of `vm_exec` runs `exit` in `Invoke-Expression`, the exit code is not known. `failed` is `true` then.
-- Power and checkpoint operations cannot be stopped once they have started.
+- Operations on power, checkpoints and the configuration cannot be stopped once they have started.
 - Results of long operations cannot be read after `tweezers` was started again.
 - Whether the image of the screen reaches the model of an agent depends on how the agent is made.
-- Dragging with the mouse is not possible.
-- Copying files to and from the guest is not provided.
+- Dragging uses the left button only.
+- Files can be copied only to and from Windows guests, one file per call. The dates, attributes and access rights of the file are not copied.
+- Without `overwrite`, `vm_copy_from` needs a folder on a file system with hard links, such as NTFS. On exFAT, set `overwrite` to `true`.
+- `started` is calculated from the uptime and can be a few seconds off. It also becomes newer when a saved VM is started, and it can move after a pause. `restarted` of `vm_wait` does not tell these from a restart.
+- Creating and deleting VMs, adding disks, changing the boot order and creating virtual switches are not provided.

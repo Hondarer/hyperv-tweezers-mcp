@@ -52,12 +52,13 @@ Table: Targets of make
 ## Source layout
 
 ```text
-cmd/tweezers/          command line, start of the server, register, session, credential
+cmd/tweezers/          command line, start of the server, register, session, credential, doctor
 internal/audit/        audit log
 internal/cli/          use from a shell (tools and call)
 internal/cred/         Windows Credential Manager
 internal/doclinks/     checks of the documents (tests only)
-internal/guest/        PowerShell Direct (embeds exec.ps1)
+internal/doctor/       diagnosis (shared by the command and the tool)
+internal/guest/        PowerShell Direct (embeds exec.ps1 and copy.ps1)
 internal/job/          job object that ends the child processes together
 internal/keys/         reading key names
 internal/policy/       permission checks
@@ -77,13 +78,19 @@ Hyper-V is operated by the .NET program `tweezers-worker.exe`, which uses the ma
 
 The two executables send each other one JSON object per line over standard input and output. Each request gets one response, but a slow operation sends lines such as `{"id":7,"progress":50}` before it. The types in `internal/worker/protocol.go` and `worker/Protocol.cs` must match. After an incompatible change, raise the version in both `protocol.go` and `worker/Program.cs`.
 
+To copy a file, `internal/guest/copy.go` runs `copy.ps1` in the Windows PowerShell 5.1 of the host. The file goes over standard input and output in parts of about 1 MB, each a line of Base64. Each line waits for its answer, so neither side holds a long queue.
+
 ## Design rules
 
 - **Check permissions in Go**: a request goes to `tweezers-worker` only after the check in `internal/policy`. `tweezers-worker` checks no permissions.
 - **Record first, then operate**: what cannot be written to the audit log is not done.
-- **Keep secrets inside**: never write typed text, scripts or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either. `internal/tools/secret.go` lists the arguments that may hold a password, and `call` does not take them from the command line.
+- **Keep secrets inside**: never write typed text, scripts, copied contents or passwords to the audit log, errors, standard error or a command line. Do not quote the value of a wrong argument in an error either. `internal/tools/secret.go` lists the arguments that may hold a password, and `call` does not take them from the command line.
 - **Check the arguments before the SDK**: errors of the Go SDK quote the values that were passed and the names of unknown arguments. `internal/tools/args.go` compares the arguments with the input schema before the tool runs, returns an error without values and records it. `call` uses the same code.
 - **An elevated session writes no files**: programs that are not elevated can change the folder of the sessions. `call` writes the images, and the session deletes only images, with `os.Root`, which follows no links.
+- **An elevated process copies no files**: files of the host must not be read or written with elevated rights. If it cannot be determined whether the process is elevated, copying is refused too.
+- **Stay in the permitted folders**: copies read and write with `os.Root`. For an ISO, the path of the opened file is asked from Windows and checked. Both keep links from leading outside.
+- **Check first, then give the name**: the receiver of a copy writes under a temporary name and compares the SHA-256 before it renames the file.
+- **Only the diagnosis tells wrong values of permissions**: that a value of `--allow-vm` was not found is returned only by `tweezers_doctor` and `tweezers doctor`. The other tools and the help do not tell VMs that are not allowed from VMs that do not exist.
 - **List tools that are not permitted too**: the error of a call tells which option is needed. They are left out only if the user adds `--hide-disabled-tools`.
 - **Answer within 50 seconds**: some agents give up after 60. A tool that can take longer does its work with `run` of `internal/tools/operations.go`, which returns a number and lets the work go on.
 - **No `structuredContent` for the tools that return the screen**: some agents drop the image when it is there. The JSON is a text in `content`.
@@ -106,7 +113,7 @@ The two executables send each other one JSON object per line over standard input
 `tweezers_help` and the MCP resources return the same files in `internal/tools/help/`.
 
 - `internal/tools/help.go` builds the table of limits from the constants in the code. Copies in the text would differ after a change of a constant.
-- The values of `--allow-vm` are left out. They would tell names that `vm_list` does not return, such as those of VMs that do not exist.
+- The values of `--allow-vm` are left out. They would tell names that `vm_list` does not return, such as those of VMs that do not exist. Checking the values is the task of `tweezers_doctor`.
 - To add a topic, add the file, and add the topic to `helpTopics`, to the description of the argument `topic`, and to the table of topics in `overview.md`.
 - Keep a topic within 19300 bytes.
 
@@ -125,16 +132,17 @@ Table: What the tests cover
 | Target | Content |
 | --- | --- |
 | `cmd/tweezers` | Output and exit codes of the command line; output of `register`; tool and option names in the documents |
-| `internal/tools` | Permissions, records and argument checks of the tools; the input schemas; the order of concurrent inputs; numbers, results and stopping of long operations; progress notifications; the help |
+| `internal/tools` | Permissions, records and argument checks of the tools; the input schemas; the order of concurrent inputs; numbers, results and stopping of long operations; progress notifications; waiting; regions of the screen; changes of the configuration; paths of ISO files; the help |
+| `internal/doctor` | The items of the diagnosis, and that the names of VMs that are not allowed do not appear |
 | `internal/session` | Starting and ending sessions, permissions of the folder, deleting images |
 | `internal/cli` | Permissions and audit log through a session, conversion of arguments, saving images, exit codes, no secrets in errors |
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
-| `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. Scripts run in another process on the host instead of a guest |
-| `internal/policy` | Comparing the names and IDs of VMs, permitting some of the actions |
+| `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. For copies: equal contents, replacing, the limit, stopping, and deleting temporary files. Scripts run in another process on the host instead of a guest |
+| `internal/policy` | Comparing the names and IDs of VMs, permitting some of the actions, folders, switches and limits |
 | `internal/vmlock` | Waiting for calls of the same process and of another one |
 | `internal/worker` | Communication with `tweezers-worker`, progress lines, order of the requests, time limits, canceled calls, conversion of the screen |
-| `make worker-test` | WMI calls of the published `tweezers-worker.exe`, and finding the checkpoint that was created |
+| `make worker-test` | WMI calls of the published `tweezers-worker.exe`, finding the checkpoint that was created, comparing screens, and handling the configuration and DVD drives |
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.
 
@@ -191,7 +199,7 @@ Table: Direct dependencies
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | Official Go SDK for MCP |
 | `github.com/google/jsonschema-go` | Input schemas and checking the arguments. The Go SDK uses it too |
-| `golang.org/x/sys` | Calls of the Windows API |
+| `golang.org/x/sys` | Calls of the Windows API (credentials, elevation, paths of files) |
 | `golang.org/x/term` | Entering passwords, telling whether there is a terminal |
 | `System.Management` (NuGet) | WMI calls |
 

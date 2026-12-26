@@ -26,6 +26,16 @@ import (
 
 const secret = "Pa55word"
 
+func TestWaitTimeout(t *testing.T) {
+	var out bytes.Buffer
+	c := newCall(IO{Out: &out})
+	*c.field = "reached"
+	res := &mcp.CallToolResult{StructuredContent: map[string]any{"reached": false, "state": "off"}}
+	if code, err := c.print(res); code != 3 || err != nil || out.String() != "false\n" {
+		t.Errorf("got %d, %v, %q", code, err, out.String())
+	}
+}
+
 // host stands in for the worker and the guest, and keeps what reaches them.
 type host struct {
 	mu       sync.Mutex
@@ -38,6 +48,8 @@ func (h *host) Call(_ context.Context, req worker.Request) (*worker.Response, er
 	switch req.Op {
 	case "list":
 		return &worker.Response{VMs: []worker.VM{{ID: "id-1", Name: "lab", State: "running"}, {ID: "id-2", Name: "prod", State: "running"}}}, nil
+	case "status":
+		return &worker.Response{Status: &worker.Status{State: "running"}}, nil
 	case "screen":
 		return &worker.Response{Screen: &worker.Screen{Width: 1, Height: 1, RGB565: []byte{0, 0}, Settled: true}}, nil
 	}
@@ -252,9 +264,10 @@ func TestResults(t *testing.T) {
 		errOut string
 		args   []string
 	}{
-		{0, `{"hidden":1,"permitted":{"checkpoint":[],"exec":true,"input":true,"power":["start"]},"vms":[{"id":"id-1","name":"lab","state":"running"}]}` + "\n", "", []string{"vm_list"}},
+		{0, `{"hidden":1,"permitted":{"checkpoint":[],"copy_from":[],"copy_limit_mb":1024,"copy_to":[],"exec":true,"input":true,"iso":[],"max_cpu":0,"max_memory_mb":0,"power":["start"],"switches":[]},"vms":[{"id":"id-1","name":"lab","state":"running"}]}` + "\n", "", []string{"vm_list"}},
 		{0, "1\n", "", []string{"vm_list", "--field", "hidden"}},
-		{0, `{"checkpoint":[],"exec":true,"input":true,"power":["start"]}` + "\n", "", []string{"vm_list", "--field=permitted"}},
+		{0, "true\n", "", []string{"vm_wait", "vm=lab", "until=running", "--field", "reached"}},
+		{0, `{"checkpoint":[],"copy_from":[],"copy_limit_mb":1024,"copy_to":[],"exec":true,"input":true,"iso":[],"max_cpu":0,"max_memory_mb":0,"power":["start"],"switches":[]}` + "\n", "", []string{"vm_list", "--field=permitted"}},
 		{0, "<テスト>\n", "", []string{"vm_exec", "vm=lab", "script=@-", "timeout_seconds=5", "--field", "stdout"}},
 		{0, "", "", []string{"vm_exec", "vm=lab", "script=@-", "--field", "stderr"}},
 		{0, `{"failed":false,"state":"done","stdout":"<テスト>\n"}` + "\n", "", []string{"vm_exec", "vm=lab", "script=@-"}},

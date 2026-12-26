@@ -16,6 +16,10 @@ const printArgs = "TWEEZERS_TEST_PRINT_ARGS"
 
 // TestMain lets the test executable stand in for the program of an agent and print its arguments.
 func TestMain(m *testing.M) {
+	if mode := os.Getenv(doctorWorker); mode != "" {
+		runDoctorWorker(mode)
+		return
+	}
 	if os.Getenv(printArgs) != "" {
 		_ = json.NewEncoder(os.Stdout).Encode(os.Args[1:])
 		os.Exit(0)
@@ -142,7 +146,9 @@ func TestRegisterActions(t *testing.T) {
 		{"--allow-power", "--allow-power"},
 		{"--allow-power=turn_off,start", "--allow-power=start,turn_off"},
 		{"--allow-power=start --allow-power=start,shutdown", "--allow-power=start,shutdown"},
-		{"--allow-power=start,shutdown,restart,turn_off", "--allow-power=start,shutdown,restart,turn_off"},
+		{"--allow-power=start,shutdown,restart,turn_off,save,pause,resume", "--allow-power=start,shutdown,restart,turn_off,save,pause,resume"},
+		{`--allow-switch lan --max-memory 8gb --max-cpu 4 --allow-iso C:\iso\ --copy-limit 500MB --allow-copy-from c:/in --allow-copy-to C:\a --allow-copy-to C:\b`,
+			`--allow-copy-to C:\a --allow-copy-to C:\b --allow-copy-from c:\in --copy-limit 500MB --allow-iso C:\iso --max-cpu 4 --max-memory 8192MB --allow-switch lan`},
 		{"--allow-power=start --allow-power", "--allow-power"},
 		{"--allow-checkpoint=list,create --allow-power", "--allow-power --allow-checkpoint=list,create"},
 		{"--hide-disabled-tools --allow-exec", "--allow-exec --hide-disabled-tools"},

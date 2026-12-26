@@ -31,6 +31,7 @@ tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [
 tweezers credential set [--user NAME] [--password-stdin] VM
 tweezers credential delete VM
 tweezers credential list
+tweezers doctor [options]
 tweezers version
 tweezers help [COMMAND]
 ```
@@ -46,9 +47,9 @@ Table: 終了コード
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 成功、またはヘルプを表示した |
-| 1 | 操作に失敗した。`call` では、ツールがエラーを返した |
+| 1 | 操作に失敗した。`call` では、ツールがエラーを返した。`doctor` では、`error` の項目がある |
 | 2 | 使い方が誤っている (知らないオプションやサブコマンド、引数の不足、`--mcp` の付け忘れなど)。`call` では、ツールを呼び出していない |
-| 3 | 処理が続いている。番号を使って `vm_operation_status` で結果を調べる (`call`) |
+| 3 | 処理が続いているか、`vm_wait` が時間内に終わらなかった。前者では、番号を使って `vm_operation_status` で結果を調べる (`call`) |
 | 4 | セッションがない、またはセッションとの接続が切れた (`session`、`tools`、`call`) |
 | 5 | Ctrl+C で中断した (`tools`、`call`) |
 
@@ -70,11 +71,20 @@ Table: 起動オプション
 | `--allow-power` | 無効 | VM の起動と停止を許可する。[操作を選べる](#操作を選ぶ許可) |
 | `--allow-checkpoint` | 無効 | チェックポイントの一覧、作成、適用と、`tweezers` が作ったものの削除を許可する。[操作を選べる](#操作を選ぶ許可) |
 | `--allow-exec` | 無効 | 登録したアカウントでの PowerShell の実行を許可する |
+| `--allow-copy-to DIR` | なし | ホストのこのフォルダーのファイルを、VM に送ることを許可する。複数回指定できる |
+| `--allow-copy-from DIR` | なし | VM のファイルを、ホストのこのフォルダーに受け取ることを許可する。複数回指定できる |
+| `--copy-limit SIZE` | `1GB` | 転送できるファイルの大きさの上限。これだけでは何も許可しない |
+| `--allow-iso DIR` | なし | ホストのこのフォルダーの ISO ファイルを、接続し、取り外すことを許可する。複数回指定できる |
+| `--max-cpu N` | なし | 仮想プロセッサの数を、N 個まで変えることを許可する |
+| `--max-memory SIZE` | なし | メモリを、この大きさまで変えることを許可する |
+| `--allow-switch NAME` | なし | この名前か ID の仮想スイッチとの接続を変えることを許可する。複数回指定できる |
 | `--hide-disabled-tools` | 無効 | 許可していないツールを、ツールの一覧から除く |
 | `--audit-log FILE` | なし | ツールの呼び出しをこのファイルに追記する ([操作ログ](#操作ログ)) |
 | `--worker PATH` | `tweezers.exe` と同じフォルダー | `tweezers-worker.exe` のパス |
 
 - `--allow-vm` の値は、大文字と小文字を区別しません。ハイフンで区切った 36 文字の GUID の形の値は VM の ID とだけ、それ以外の値は VM の名前とだけ照合します。
+- `DIR` は、ドライブ名から始まる絶対パスです。その下のフォルダーも含みます。存在しないフォルダーを指定すると、起動時のエラーになります。
+- `SIZE` は、`512MB` や `4GB` の形で書きます。`1GB` は 1024 MB です。
 - 許可は、許可したすべての VM に共通です。VM ごとに変える場合は、別の名前で複数のサーバーを登録します。
 - 設定は起動時に決まります。変えるには、エージェントの登録を直してサーバーを起動し直します。
 
@@ -86,7 +96,7 @@ Table: 許可する操作の値
 
 | 対象 | 値 |
 | --- | --- |
-| 電源 (`--allow-power`) | `start`、`shutdown`、`restart`、`turn_off` |
+| 電源 (`--allow-power`) | `start`、`shutdown`、`restart`、`turn_off`、`save`、`pause`、`resume` |
 | チェックポイント (`--allow-checkpoint`) | `list`、`create`、`apply`、`delete`。それぞれ `vm_checkpoint_list` などのツールに対応する |
 
 ```shell
@@ -142,7 +152,7 @@ Table: session の操作
 `session list` のほかは、`--session NAME` でセッションを選びます。省略すると環境変数 `TWEEZERS_SESSION`、それもなければ `default` です。名前には、32 文字までの英数字、`.`、`_`、`-` を使えます。
 
 ```json
-{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[]}}
+{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[],"copy_to":[],"copy_from":[],"copy_limit_mb":1024,"iso":[],"max_cpu":0,"max_memory_mb":0,"switches":[]}}
 ```
 
 CodeBlock: session status の出力の例
@@ -190,7 +200,7 @@ Table: call のオプション
 
 ### credential
 
-`vm_exec` がゲストへのサインインに使うアカウントを管理します。アカウントは、実行したユーザーの Windows 資格情報マネージャーに、VM の ID ごとに保存します。
+`vm_exec` とファイルの転送がゲストへのサインインに使うアカウントを管理します。アカウントは、実行したユーザーの Windows 資格情報マネージャーに、VM の ID ごとに保存します。
 
 Table: credential の操作
 
@@ -211,6 +221,31 @@ Table: credential set のオプション
 
 オプションは VM の前に書きます。パスワードを引数で渡す方法はありません。コマンド ラインは、ほかのプログラムから見えるためです。
 
+### doctor
+
+設定と環境の問題を調べ、1 行に 1 項目ずつ標準出力に表示します。[起動オプション](#オプション) をそのまま書けます。何も変えず、ゲストへのサインインも試しません。
+
+Table: 調べる内容
+
+| 対象 | 調べること |
+| --- | --- |
+| 実行ファイル | 版と、`tweezers-worker.exe` との通信の版の一致 |
+| 権限 | 昇格しているか、Hyper-V に接続できるか |
+| `--allow-vm`、`--allow-switch` | 見つからない値と、同じ名前のものが複数ある値 |
+| 許可した VM | 状態、ハートビート、統合サービス、アカウントの登録の有無 |
+| 許可したフォルダー | 存在するか |
+| 操作ログ | 書き込めるか。ファイルがなければ、作らずに、フォルダーがあるかだけを調べる |
+
+```text
+ok      worker: protocol 6
+ok      Hyper-V: connected
+error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
+```
+
+CodeBlock: doctor の出力の例
+
+各行は `ok`、`warning`、`error` のいずれかで始まり、問題があれば直し方を書きます。`error` があれば終了コード 1、なければ 0 で終わります。動いているサーバーの設定は、ツール [tweezers_doctor](tools.md#tweezers_doctor) で調べられます。
+
 ### version
 
 `tweezers version` と `tweezers --version` は、版だけを標準出力に表示します。
@@ -223,8 +258,8 @@ Table: MCP サーバーの仕様
 | --- | --- |
 | 通信方式 | 標準入出力。標準出力には MCP のメッセージだけを書き、診断は標準エラーに書く |
 | サーバー名 | `tweezers` |
-| ツール | 14 個。許可の有無にかかわらず、すべて一覧に載る。`--hide-disabled-tools` を付けると、許可したものだけが載る |
-| リソース | `tweezers://help/<topic>` の 7 個 (`text/markdown`) |
+| ツール | 22 個。許可の有無にかかわらず、すべて一覧に載る。`--hide-disabled-tools` を付けると、許可したものだけが載る |
+| リソース | `tweezers://help/<topic>` の 10 個 (`text/markdown`) |
 | 終了 | 標準入力が閉じると終了する。`tweezers` が起動したプロセスも終了する |
 
 ### エージェントへの案内
@@ -243,7 +278,8 @@ Table: MCP サーバーの仕様
 
 - `vm_power` は、許可した操作だけを `action` の選択肢に載せます。
 - `vm_operation_status` は、[長い処理](tools.md#長い処理) のツールを 1 つも許可していない場合に除きます。
-- `vm_list`、`vm_screenshot`、`tweezers_help` は常に載せます。`tweezers_help` は、ツールを隠していることを伝えます。
+- `vm_operation_cancel` は、`vm_exec` と転送のどちらも許可していない場合に除きます。
+- `vm_list`、`vm_info`、`vm_wait`、`vm_screenshot`、`tweezers_help`、`tweezers_doctor` は常に載せます。`tweezers_help` は、ツールを隠していることを伝えます。
 
 ### 起動するプロセス
 
@@ -251,12 +287,12 @@ Table: tweezers が起動するプロセス
 
 | プロセス | 用途 |
 | --- | --- |
-| `tweezers-worker.exe` | Hyper-V の操作。画面と入力用、電源とチェックポイント用に 1 つずつ、最初に必要になったときに起動する |
-| `powershell.exe` | `vm_exec`。呼び出しごとに 1 つ起動する |
+| `tweezers-worker.exe` | Hyper-V の操作。画面と入力用、電源、チェックポイント、構成用に 1 つずつ、最初に必要になったときに起動する |
+| `powershell.exe` | `vm_exec`、ファイルの転送、`vm_wait` の `powershell`。呼び出しごと (`vm_wait` では確認ごと) に 1 つ起動する |
 
-チェックポイントの一覧は、作成や適用の終わりを待たないように、画面と入力用のプロセスで読みます。
+チェックポイントの一覧と VM の情報は、ほかの操作の終わりを待たないように、画面と入力用のプロセスで読みます。
 
-`tweezers-worker.exe` が途中で終了した場合は、次の呼び出しで起動し直します。画面と入力の操作は 1 つずつ、電源とチェックポイントの操作も 1 つずつ行います。`vm_exec` は、VM ごとに 1 つずつ実行します。
+`tweezers-worker.exe` が途中で終了した場合は、次の呼び出しで起動し直します。画面と入力の操作は 1 つずつ、電源、チェックポイント、構成の操作も 1 つずつ行います。`vm_exec` と転送は、合わせて VM ごとに 1 つずつ実行します。
 
 `tweezers-worker.exe` の応答を待つ時間の上限は、順番が来てから計ります。上限に達すると、`tweezers-worker.exe` を止めてエラーを返します。
 
@@ -285,10 +321,15 @@ Table: detail の内容
 | `tweezers_help` | 話題 |
 | `vm_type` | 文字数 |
 | `vm_key` | キー |
-| `vm_mouse` | 操作、位置、ホイールの段数 |
+| `vm_mouse` | 操作、位置、ホイールの段数、ドラッグの終点 |
+| `vm_wait` | 待つ状態 |
 | `vm_power` | 操作 |
 | `vm_checkpoint_apply`、`vm_checkpoint_delete` | チェックポイントの ID |
+| `vm_dvd` | 操作、ドライブの ID、接続する ISO のパス |
+| `vm_configure` | 変える前と後の、仮想プロセッサの数とメモリの値 |
+| `vm_network` | アダプターの ID と、変える前と後の仮想スイッチの ID |
 | `vm_exec` | スクリプトのバイト数 |
+| `vm_copy_to`、`vm_copy_from` | ホストとゲストのパス、置き換えの指定。終わると、大きさを加えた行をもう 1 行書く |
 | `vm_operation_status`、`vm_operation_cancel` | 調べるか中止する処理の番号。番号が見つからない場合は `unknown operation` |
 | 引数が入力の定義に合わない呼び出し (すべてのツール) | `invalid arguments` |
 
@@ -303,7 +344,7 @@ CodeBlock: 操作ログの例
 - 操作に失敗した場合は、`error` を付けた行をもう 1 行追記します。1 回の呼び出しが複数の行になることがあるため、`call` で対応を確かめます。
 - 番号を返した後に処理が失敗した場合も、元の呼び出しと同じ `call` の行を追記します。
 - 入力を送った後に画面を取得できなかった場合も、`the input was sent, but the screen could not be read` で始まる `error` の行を追記します。呼び出し元への結果は、エラーになりません。
-- 入力した文字列とスクリプトは記録しません。誤った引数の内容も、文字列やスクリプトが混ざる可能性があるものは `invalid key` のように置き換えます。
+- 入力した文字列、スクリプト、転送したファイルの内容は記録しません。誤った引数の内容も、文字列やスクリプトが混ざる可能性があるものは `invalid key` のように置き換えます。
 - 引数が入力の定義に合わない呼び出しは、理由だけを記録します。渡された値と、知らない引数の名前は記録しません。`vm` は、文字列で渡された場合だけ記録します。
 - `tweezers call` は、誤った引数をセッションに送る前に断るため、その場合は記録が残りません。リソースの読み取りも記録しません。
 
@@ -319,11 +360,13 @@ Table: 検証済みの範囲
 | エージェントへの登録 | 検証済 | [利用ガイド](user-guide.md#検証済みの範囲) を参照 |
 | `session`、`tools`、`call` | 検証済 | [MCP を登録できないエージェントからの利用](cli-without-mcp.md#検証済みの範囲) を参照 |
 | ツールによる VM の操作 | 検証済 | [ツール リファレンス](tools.md#検証済みの範囲) を参照 |
+| `doctor` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows ゲスト、第 2 世代) |
 
 ## 制限
 
 - Windows x64 のホスト専用です。
 - 実行するユーザーは、Hyper-V Administrators か Administrators に入っている必要があります。
 - `tweezers.exe` と `tweezers-worker.exe` は、同じリリースのものを使います。通信の形式が異なる場合は、エラーになります。
+- 転送は、昇格したプロセスでは使えません。
 - `register` の `claude` は、`"` を含む VM の名前を出力できません。PowerShell が正しく渡せないためです。VM の ID を指定してください。
 - 操作ログを日付や大きさで切り替える機能はありません。

@@ -2,8 +2,10 @@
 package policy
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,7 +25,21 @@ type Policy struct {
 	AllowCheckpoint Actions
 	// AllowExec permits running PowerShell in the guest.
 	AllowExec bool
+	// CopyTo and CopyFrom hold the folders of the host whose files may be sent to VMs, and that may receive files of
+	// VMs. They are absolute paths, as are those in ISO.
+	CopyTo, CopyFrom []string
+	// CopyLimitMB is the largest file that may be copied. 0 means DefaultCopyLimitMB.
+	CopyLimitMB int
+	// ISO holds the folders whose ISO files may be inserted and ejected.
+	ISO []string
+	// MaxCPU and MaxMemoryMB permit changing the processors and the memory of VMs up to these values. 0 permits nothing.
+	MaxCPU, MaxMemoryMB int
+	// Switches holds the names and IDs of the virtual switches that VMs may be connected to and disconnected from.
+	Switches []string
 }
+
+// DefaultCopyLimitMB is the largest file that may be copied without --copy-limit.
+const DefaultCopyLimitMB = 1024
 
 // Allowed reports whether vm is on the allowlist.
 func (p Policy) Allowed(vm worker.VM) bool {
@@ -40,15 +56,61 @@ var idForm = regexp.MustCompile(`^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]
 // Means reports whether nameOrID means vm. A value that has the form of an ID is compared only with IDs: a VM can
 // have the ID of another one as its name, and allowing that ID must not allow both.
 func Means(nameOrID string, vm worker.VM) bool {
-	if idForm.MatchString(nameOrID) {
-		return strings.EqualFold(nameOrID, vm.ID)
-	}
-	return strings.EqualFold(nameOrID, vm.Name)
+	return means(nameOrID, vm.ID, vm.Name)
 }
+
+func means(nameOrID, id, name string) bool {
+	if idForm.MatchString(nameOrID) {
+		return strings.EqualFold(nameOrID, id)
+	}
+	return strings.EqualFold(nameOrID, name)
+}
+
+// AllowedSwitch reports whether the virtual switch is one of Switches. Names and IDs are told apart as for VMs.
+func (p Policy) AllowedSwitch(s worker.Switch) bool {
+	return slices.ContainsFunc(p.Switches, func(a string) bool { return means(a, s.ID, s.Name) })
+}
+
+// ResolveSwitch returns the allowed switch that nameOrID names. Names of switches are not unique.
+func (p Policy) ResolveSwitch(switches []worker.Switch, nameOrID string) (worker.Switch, error) {
+	var found []worker.Switch
+	for _, s := range switches {
+		if p.AllowedSwitch(s) && means(nameOrID, s.ID, s.Name) {
+			found = append(found, s)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return worker.Switch{}, errors.New("this switch does not exist or is not allowed; the user can allow it with --allow-switch")
+	}
+	return worker.Switch{}, fmt.Errorf("%d allowed switches have this name; the user can allow one of them by its ID with --allow-switch", len(found))
+}
+
+// Within returns the folder that holds path and the path relative to it. It compares only the text: a link in the
+// folder can still lead out of it, so open the result with os.Root.
+func Within(folders []string, path string) (folder, rel string, err error) {
+	if !IsLocalPath(path) {
+		return "", "", errors.New("the path on the host must be absolute and start with a drive, such as C:\\work\\a.txt")
+	}
+	for _, folder := range folders {
+		// IsLocal refuses what leaves the folder and names of devices, and the colon stands for a stream of a file.
+		if rel, err := filepath.Rel(folder, path); err == nil && rel != "." && filepath.IsLocal(rel) && !strings.Contains(rel, ":") {
+			return folder, rel, nil
+		}
+	}
+	return "", "", errors.New("the path on the host is not in a folder that the user allowed; vm_list returns the allowed folders")
+}
+
+var localPath = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
+
+// IsLocalPath reports whether path is absolute and starts with a drive.
+func IsLocalPath(path string) bool { return localPath.MatchString(path) }
 
 // The actions that the options --allow-power and --allow-checkpoint take, in display order.
 var (
-	PowerActions      = []string{"start", "shutdown", "restart", "turn_off"}
+	PowerActions      = []string{"start", "shutdown", "restart", "turn_off", "save", "pause", "resume"}
 	CheckpointActions = []string{"list", "create", "apply", "delete"}
 )
 
@@ -90,6 +152,13 @@ type Permission struct{ option, action string }
 var (
 	Input = Permission{option: "input"}
 	Exec  = Permission{option: "exec"}
+
+	CopyTo   = Permission{option: "copy-to"}
+	CopyFrom = Permission{option: "copy-from"}
+	ISO      = Permission{option: "iso"}
+	CPU      = Permission{option: "cpu"}
+	Memory   = Permission{option: "memory"}
+	Network  = Permission{option: "switch"}
 )
 
 // Power returns the permission for one of PowerActions.
@@ -110,6 +179,18 @@ func (p Policy) Check(need Permission) error {
 		ok, what, option = p.AllowInput, "input", "--allow-input"
 	case "exec":
 		ok, what, option = p.AllowExec, "running scripts", "--allow-exec"
+	case "copy-to":
+		ok, what, option = len(p.CopyTo) != 0, "sending files to VMs", "--allow-copy-to with a folder"
+	case "copy-from":
+		ok, what, option = len(p.CopyFrom) != 0, "receiving files from VMs", "--allow-copy-from with a folder"
+	case "iso":
+		ok, what, option = len(p.ISO) != 0, "changing the ISO of a VM", "--allow-iso with a folder"
+	case "cpu":
+		ok, what, option = p.MaxCPU != 0, "changing the processors of a VM", "--max-cpu with a number"
+	case "memory":
+		ok, what, option = p.MaxMemoryMB != 0, "changing the memory of a VM", "--max-memory with a size"
+	case "switch":
+		ok, what, option = len(p.Switches) != 0, "changing the network of a VM", "--allow-switch with the name of a switch"
 	}
 	if ok {
 		return nil
@@ -123,11 +204,24 @@ type Permitted struct {
 	Exec       bool     `json:"exec"`
 	Power      []string `json:"power" jsonschema:"the actions of vm_power"`
 	Checkpoint []string `json:"checkpoint" jsonschema:"list, create, apply and delete stand for the tools vm_checkpoint_*"`
+
+	CopyTo      []string `json:"copy_to" jsonschema:"folders of the host whose files vm_copy_to may send"`
+	CopyFrom    []string `json:"copy_from" jsonschema:"folders of the host that vm_copy_from may write to"`
+	CopyLimitMB int      `json:"copy_limit_mb" jsonschema:"largest file that can be copied"`
+	ISO         []string `json:"iso" jsonschema:"folders of the host whose ISO files vm_dvd may use"`
+	MaxCPU      int      `json:"max_cpu" jsonschema:"most processors that vm_configure may set; 0: no change is permitted"`
+	MaxMemoryMB int      `json:"max_memory_mb" jsonschema:"most memory that vm_configure may set; 0: no change is permitted"`
+	Switches    []string `json:"switches" jsonschema:"virtual switches that vm_network may use"`
 }
 
 // Permitted returns what p permits.
 func (p Policy) Permitted() Permitted {
-	return Permitted{p.AllowInput, p.AllowExec, p.AllowPower.Of(PowerActions), p.AllowCheckpoint.Of(CheckpointActions)}
+	list := func(s []string) []string { return append([]string{}, s...) } // JSON writes null for a nil slice
+	return Permitted{
+		Input: p.AllowInput, Exec: p.AllowExec, Power: p.AllowPower.Of(PowerActions), Checkpoint: p.AllowCheckpoint.Of(CheckpointActions),
+		CopyTo: list(p.CopyTo), CopyFrom: list(p.CopyFrom), CopyLimitMB: cmp.Or(p.CopyLimitMB, DefaultCopyLimitMB),
+		ISO: list(p.ISO), MaxCPU: p.MaxCPU, MaxMemoryMB: p.MaxMemoryMB, Switches: list(p.Switches),
+	}
 }
 
 // ResolveCheckpoint returns the checkpoint that nameOrID names. Names are not unique.

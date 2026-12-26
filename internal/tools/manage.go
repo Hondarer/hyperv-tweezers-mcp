@@ -40,7 +40,7 @@ func (d Deps) addManage(s *server) {
 	addTool(s, &mcp.Tool{
 		Name: "vm_power",
 		Description: "Start or stop a VM and wait for it. shutdown and restart ask the guest, which may refuse; " +
-			"turn_off cuts the power and loses unsaved data. After start, use vm_screenshot to see when the guest is ready." + goesOn,
+			"turn_off cuts the power and loses unsaved data. save keeps the memory on the host and stops the VM until start; pause stops it until resume. After start, use vm_wait to know when the guest is ready." + goesOn,
 		Annotations: destructive,
 	}, d.power, oneOf("action", powerActions))
 	addTool(s, &mcp.Tool{
@@ -74,26 +74,53 @@ func (d Deps) addManage(s *server) {
 
 type powerIn struct {
 	VM     string `json:"vm" jsonschema:"VM name or ID"`
-	Action string `json:"action" jsonschema:"start, shutdown, restart or turn_off"`
+	Action string `json:"action" jsonschema:"start, shutdown, restart, turn_off, save, pause or resume"`
 }
 
-func (d Deps) power(ctx context.Context, req *mcp.CallToolRequest, in powerIn) (*mcp.CallToolResult, operationOut, error) {
+type powerOut struct {
+	operationOut
+	Started string `json:"started,omitempty" jsonschema:"started before restart, for vm_wait"`
+}
+
+func (d Deps) power(ctx context.Context, req *mcp.CallToolRequest, in powerIn) (*mcp.CallToolResult, powerOut, error) {
 	done, ok := map[string]string{
 		"start": "The VM is running; the guest may still be starting.", "shutdown": "The VM is off.",
 		"restart": "The guest accepted the restart.", "turn_off": "The VM is off.",
+		"save": "The VM is saved; start continues it.", "pause": "The VM is paused; resume continues it.", "resume": "The VM is running.",
 	}[in.Action]
 	var invalid error
 	if !ok {
 		in.Action = "invalid action"
-		invalid = errors.New("unknown action; use start, shutdown, restart or turn_off")
+		invalid = errors.New("unknown action; use start, shutdown, restart, turn_off, save, pause or resume")
 	}
 	rec := audit.Record{Tool: "vm_power", VM: in.VM, Detail: in.Action}
 	vm, err := d.admit(ctx, policy.Power(in.Action), &rec, cmp.Or(invalid, d.ops.room()))
 	if err != nil {
-		return nil, operationOut{}, err
+		return nil, powerOut{}, err
+	}
+	switch in.Action {
+	case "start", "shutdown", "restart":
+		if vm.State == "paused" {
+			err = errPaused
+		}
+	case "save":
+		if vm.State != "running" && vm.State != "paused" {
+			err = errors.New("save requires a running or paused VM")
+		}
+	case "pause":
+		if vm.State != "running" {
+			err = errors.New("pause requires a running VM")
+		}
+	case "resume":
+		if vm.State != "paused" {
+			err = errors.New("resume requires a paused VM")
+		}
+	}
+	if err != nil {
+		return nil, powerOut{}, d.record(ctx, rec, err)
 	}
 	out, err := d.manage(ctx, req, vm, rec, worker.Request{Op: "power", Action: in.Action}, done)
-	return sentence(out), out.operationOut, err
+	return sentence(out), powerOut{out.operationOut, out.Started}, err
 }
 
 type checkpointsOut struct {
@@ -185,12 +212,26 @@ func (d Deps) checkpoint(ctx context.Context, req *mcp.CallToolRequest, action s
 func (d Deps) manage(ctx context.Context, call *mcp.CallToolRequest, vm worker.VM, rec audit.Record, req worker.Request, done string) (operationResult, error) {
 	req.VM, req.TimeoutMs = vm.ID, manageTimeoutMs
 	return d.run(ctx, call, vm, rec, func(ctx context.Context, watch func(int)) (operationResult, error) {
+		var started string
+		if req.Op == "power" && req.Action == "restart" {
+			s, err := d.status(ctx, vm.ID)
+			if err != nil {
+				return operationResult{}, err
+			}
+			if s.State == "paused" {
+				return operationResult{}, errPaused
+			}
+			if s.State != "running" || s.Started == "" {
+				return operationResult{}, errors.New("cannot read the start time; check that the VM is running with vm_info")
+			}
+			started = s.Started
+		}
 		req.Watch = watch
 		res, err := d.Manage.Call(ctx, req)
 		if err != nil {
 			return operationResult{}, err
 		}
-		return operationResult{operationOut: operationOut{Message: done}, Checkpoints: res.Checkpoints}, nil
+		return operationResult{operationOut: operationOut{Message: done}, Started: started, Checkpoints: res.Checkpoints}, nil
 	})
 }
 

@@ -6,7 +6,10 @@ using System.Runtime.InteropServices;
 namespace Tweezers.Worker;
 
 /// <summary>An operation that failed for a reason worth telling the agent.</summary>
-internal sealed class OperationException(string message) : Exception(message);
+internal sealed class OperationException(string message) : Exception(message)
+{
+    public bool JobPending { get; init; }
+}
 
 /// <summary>Hyper-V operations through the WMI v2 provider.</summary>
 internal sealed partial class HyperV
@@ -23,6 +26,7 @@ internal sealed partial class HyperV
     private const ushort StateRunning = 2;
     private const ushort StateOff = 3;
     private const ushort StateSaved = 6;
+    private const ushort StatePaused = 9;
 
     private ManagementScope? _scope;
 
@@ -65,15 +69,21 @@ internal sealed partial class HyperV
         return vms;
     }
 
-    public Screen Capture(string vm, int settleMs, int timeoutMs)
+    public Screen Capture(string vm, int settleMs, int timeoutMs, Region? region)
     {
         using var system = Running(vm);
         using var video = Device(system, "Msvm_VideoHead");
         using var settings = ActiveSettings(vm);
         using var service = Service("Msvm_VirtualSystemManagementService");
 
-        bool settled = settleMs <= 0 || WaitUntilStill(service, settings, video, settleMs, timeoutMs);
-        var screen = CaptureOnce(service, settings, video, 1);
+        bool settled = settleMs <= 0 || WaitUntilStill(service, settings, video, settleMs, timeoutMs, region);
+        // A change between the two captures must still count on the next comparison.
+        var half = CaptureHalf(service, settings, video, region);
+        video.Get();
+        var (width, height) = Resolution(video);
+        CheckRegion(region, width, height);
+        var screen = CaptureOnce(service, settings, width, height);
+        screen.Id = Remember(vm, half);
         screen.Settled = settled;
         return screen;
     }
@@ -83,19 +93,19 @@ internal sealed partial class HyperV
     /// about ten times faster than full ones. The caller captures the result afterwards, so a change that
     /// is too small to count, such as one typed character, is still in it.
     /// </summary>
-    private static bool WaitUntilStill(ManagementObject service, ManagementObject settings, ManagementObject video, int settleMs, int timeoutMs)
+    private static bool WaitUntilStill(ManagementObject service, ManagementObject settings, ManagementObject video, int settleMs, int timeoutMs, Region? region)
     {
         var clock = Stopwatch.StartNew();
         // Each frame is compared with the frame of the last visible change, so that slow changes add up.
-        var baseline = CaptureOnce(service, settings, video, 2);
+        var baseline = CaptureHalf(service, settings, video, region);
         long still = clock.ElapsedMilliseconds;
         while (clock.ElapsedMilliseconds - still < settleMs)
         {
             if (clock.ElapsedMilliseconds >= timeoutMs)
                 return false;
             Thread.Sleep(PollMs);
-            var frame = CaptureOnce(service, settings, video, 2);
-            if (!SameScreen(baseline, frame))
+            var frame = CaptureHalf(service, settings, video, region);
+            if (!SameFrame(baseline, frame, region))
             {
                 baseline = frame;
                 still = clock.ElapsedMilliseconds;
@@ -139,14 +149,21 @@ internal sealed partial class HyperV
         Invoke(keyboard, "TypeCtrlAltDel");
     }
 
-    public void Mouse(string vm, string action, int x, int y, int delta)
+    public void Mouse(string vm, string action, int x, int y, int delta, int toX, int toY)
     {
         using var system = Running(vm);
         using var video = Device(system, "Msvm_VideoHead");
         var (width, height) = Resolution(video);
-        if (x < 0 || y < 0 || x >= width || y >= height)
-            throw new OperationException($"({x}, {y}) is outside the screen ({width}x{height})");
         using var mouse = Device(system, "Msvm_SyntheticMouse");
+        // A worker killed during a drag cannot release the button in its finally block.
+        using (var result = Call(mouse, "GetButtonState", ("buttonIndex", 1u)))
+        {
+            if ((bool)result["IsDown"])
+                LeftButton(mouse, false);
+        }
+        CheckPoint(x, y, width, height);
+        if (action == "drag")
+            CheckPoint(toX, toY, width, height);
 
         Invoke(mouse, "SetAbsolutePosition", ("horizontalPosition", x), ("verticalPosition", y));
         if (action == "move")
@@ -154,6 +171,9 @@ internal sealed partial class HyperV
         Thread.Sleep(100); // lets the guest see the pointer at the new position before the button
         switch (action)
         {
+            case "drag":
+                Drag(mouse, x, y, toX, toY);
+                break;
             case "click":
                 Invoke(mouse, "ClickButton", ("buttonIndex", 1u));
                 break;
@@ -180,12 +200,8 @@ internal sealed partial class HyperV
         }
     }
 
-    private static Screen CaptureOnce(ManagementObject service, ManagementObject settings, ManagementObject video, int divisor)
+    private static Screen CaptureOnce(ManagementObject service, ManagementObject settings, int width, int height)
     {
-        // The provider rejects sizes above the current resolution, which the guest can change at any time.
-        video.Get();
-        var (width, height) = Resolution(video);
-        (width, height) = (width / divisor, height / divisor);
         using var result = Call(service, "GetVirtualSystemThumbnailImage",
             ("TargetSystem", settings.Path.Path), ("WidthPixels", (ushort)width), ("HeightPixels", (ushort)height));
         var data = (byte[]?)result["ImageData"];
@@ -203,7 +219,7 @@ internal sealed partial class HyperV
 
     private static bool ExactlySame(Screen a, Screen b) => a.Rgb565.AsSpan().SequenceEqual(b.Rgb565);
 
-    internal static bool SameScreen(Screen a, Screen b)
+    internal static bool SameScreen(Screen a, Screen b, Region? region = null)
     {
         if (a.Width != b.Width || a.Height != b.Height)
             return false;
@@ -212,10 +228,16 @@ internal sealed partial class HyperV
         var p = MemoryMarshal.Cast<byte, ushort>(a.Rgb565);
         var q = MemoryMarshal.Cast<byte, ushort>(b.Rgb565);
         int changed = 0;
-        for (int i = 0; i < p.Length; i++)
+        int left = region?.X / 2 ?? 0, top = region?.Y / 2 ?? 0;
+        int right = region == null ? a.Width : Math.Min(a.Width, (region.X + region.Width + 1) / 2);
+        int bottom = region == null ? a.Height : Math.Min(a.Height, (region.Y + region.Height + 1) / 2);
+        for (int y = top; y < bottom; y++)
         {
-            if (p[i] != q[i] && ++changed > StillPixels)
-                return false;
+            for (int i = y * a.Width + left; i < y * a.Width + right; i++)
+            {
+                if (p[i] != q[i] && ++changed > StillPixels)
+                    return false;
+            }
         }
         return true;
     }
@@ -242,6 +264,8 @@ internal sealed partial class HyperV
         if (state != StateRunning)
         {
             system.Dispose();
+            if (state == StatePaused)
+                throw new OperationException("the VM is paused. Use vm_power resume");
             throw new OperationException($"the VM is not running (state: {StateName(state)})");
         }
         return system;

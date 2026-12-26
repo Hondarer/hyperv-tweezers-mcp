@@ -61,13 +61,17 @@ tweezers call vm_list
 tweezers call vm_screenshot vm=my-test-vm
 tweezers call vm_key vm=my-test-vm key=win+r
 tweezers call vm_type vm=my-test-vm text=@command.txt
+tweezers call vm_wait vm=my-test-vm until=powershell --field reached
 tweezers call vm_exec vm=my-test-vm script=@check.ps1 --field stdout
+tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_path=C:\Temp\setup.msi
 ```
 
 - Write `text` and `script` to a UTF-8 file and pass it with `@FILE`, or pass them with `@-` or `--json -` from standard input. They are refused as `KEY=VALUE`.
 - After a tool prints `image: PATH`, open that file to see the screen. If you cannot read it there, add `--image FILE` with a path in your working folder, and delete the file afterwards.
 - Look at the screen after each input before you send the next one.
 - If a command ends with exit code 3, the operation takes longer than 50 seconds and goes on. Do not repeat the command. Take the number in `operation` from the result and run `tweezers call vm_operation_status operation=NUMBER wait=true` until the exit code is no longer 3. It takes `--field` too.
+- `vm_wait` also ends with exit code 3 when the VM did not reach the state in time. Its result has no `operation`: run the same command again.
+- `vm_copy_to` and `vm_copy_from` work only in the folders in `copy_to` and `copy_from` of `permitted`. Ask the user before you place a file on the host or in the VM that the task does not need.
 - With several sessions, select one with `--session NAME`.
 
 ### Finish
@@ -82,7 +86,7 @@ Table: Failures
 | --- | --- |
 | 1 | The tool reported an error on standard error. `tweezers_help` with the topic `policy` explains refusals. |
 | 2 | The command is wrong and no tool was called. |
-| 3 | The operation goes on. Get its result with `vm_operation_status`. |
+| 3 | The operation goes on: get its result with `vm_operation_status`. For `vm_wait`, run the command again. |
 | 4 | No session is running, or it ended. Ask the user to start it. Look at the VM before you repeat an input. |
 | `standard input is not a terminal here` | The command was run in the shell of an agent. The user runs it in their own terminal. |
 

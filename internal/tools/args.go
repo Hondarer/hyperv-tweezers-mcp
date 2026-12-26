@@ -36,7 +36,11 @@ func oneOf(arg string, values []string) limit {
 }
 
 func atLeast(arg string, least int) limit {
-	return func(p map[string]*jsonschema.Schema) { p[arg].Minimum = new(float64(least)) }
+	return func(p map[string]*jsonschema.Schema) {
+		// Optional coordinates use pointers to distinguish zero from omission. The CLI needs a single type.
+		p[arg].Type, p[arg].Types = "integer", nil
+		p[arg].Minimum = new(float64(least))
+	}
 }
 
 func between(arg string, least, most int) limit {

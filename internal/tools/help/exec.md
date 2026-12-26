@@ -5,7 +5,7 @@
 ## Requirements
 
 - The user started tweezers with `--allow-exec`.
-- The guest is Windows, and the VM is running and has finished starting.
+- The guest is Windows, and the VM is running and has finished starting. After a start, call `vm_wait` with `until` set to `powershell`.
 - The user stored an account for the VM.
 
 If no account is stored, ask the user to run this on the host. Do not ask for the password, and do not run the command yourself.
@@ -20,6 +20,7 @@ tweezers credential set VM
 - Each call uses a new session. Variables, the current directory and environment variables do not remain for the next call.
 - It runs with the stored account. If that is an administrator, the script is elevated, without a UAC prompt.
 - It cannot show windows on the desktop of the signed-in user, and nothing can be entered while it runs. Pass options that avoid questions.
+- To bring a program or a large script to the guest, or a large result back, copy a file (topic `files`).
 - Return the result as output, for example with `Write-Output`. What `Write-Host` shows is not returned. Objects are easier to read after `ConvertTo-Json` or `Format-List`.
 
 ## Result

@@ -52,12 +52,13 @@ Table: make のターゲット
 ## ソースの構成
 
 ```text
-cmd/tweezers/          コマンド ライン、サーバーの起動、register、session、credential
+cmd/tweezers/          コマンド ライン、サーバーの起動、register、session、credential、doctor
 internal/audit/        操作ログ
 internal/cli/          シェルからの利用 (tools と call)
 internal/cred/         Windows 資格情報マネージャー
 internal/doclinks/     文書の検査 (テストだけ)
-internal/guest/        PowerShell Direct (exec.ps1 を埋め込む)
+internal/doctor/       診断 (コマンドとツールで共用する)
+internal/guest/        PowerShell Direct (exec.ps1 と copy.ps1 を埋め込む)
 internal/job/          子プロセスをまとめて終了させるジョブ オブジェクト
 internal/keys/         キーの名前の解釈
 internal/policy/       許可の判定
@@ -77,13 +78,19 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 
 2 つの実行ファイルは、標準入出力で 1 行に 1 つの JSON を送り合います。1 つの要求に 1 つの応答を返しますが、時間のかかる処理では、応答の前に `{"id":7,"progress":50}` の形の途中の行を何度か返します。型は `internal/worker/protocol.go` と `worker/Protocol.cs` で一致させます。互換性のない変更をした場合は、`protocol.go` と `worker/Program.cs` の版を両方とも上げます。
 
+ファイルの転送は、`internal/guest/copy.go` が、ホストの Windows PowerShell 5.1 で `copy.ps1` を動かして行います。ファイルは約 1 MB ずつ Base64 にし、標準入出力の 1 行で送ります。1 行ごとに応答を待つため、どちらの側にも大きな待ち行列ができません。
+
 ## 設計上の約束
 
 - **許可は Go の側で確かめる**: `internal/policy` の判定を済ませてから、`tweezers-worker` に要求を送ります。`tweezers-worker` は許可を確かめません。
 - **記録してから操作する**: 操作ログに書けない場合は、操作を行いません。
-- **秘密を外に出さない**: 入力した文字列、スクリプト、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。パスワードを含む場合がある引数は `internal/tools/secret.go` に定め、`call` はコマンド ラインから受け取りません。
+- **秘密を外に出さない**: 入力した文字列、スクリプト、転送した内容、パスワードを、操作ログ、エラー、標準エラー、コマンド ラインに書きません。誤った引数の値も、エラーに引用しません。パスワードを含む場合がある引数は `internal/tools/secret.go` に定め、`call` はコマンド ラインから受け取りません。
 - **引数は SDK より先に確かめる**: Go SDK のエラーは、渡された値や知らない引数の名前を引用します。`internal/tools/args.go` が、ツールの処理の前に入力の定義と照合し、値を含まないエラーを返して記録します。`call` も同じ処理を使います。
 - **昇格したセッションにファイルを書かせない**: セッションのフォルダーは、昇格していないプログラムも書き換えられます。画像は `call` の側が書き、セッションは、リンクをたどらない `os.Root` で画像だけを削除します。
+- **昇格したプロセスで転送しない**: ホストのファイルの読み書きに、昇格した権限を使わせないためです。昇格しているかを調べられない場合も断ります。
+- **許可したフォルダーの外に出ない**: 転送では `os.Root` で読み書きし、ISO では、開いたファイルの実際のパスを Windows に尋ねて確かめます。リンクで外へ出ることを防ぐためです。
+- **確かめてから目的の名前にする**: 転送では、受け取る側で一時的な名前に書き、SHA-256 を比べてから名前を変えます。
+- **許可の値の誤りは診断だけが伝える**: `--allow-vm` の値が見つからないことは、`tweezers_doctor` と `tweezers doctor` だけが返します。ほかのツールと help は、許可していない VM と、存在しない VM を区別しません。
 - **許可されていないツールも一覧に載せる**: 呼び出したときのエラーで、必要なオプションを伝えるためです。利用者が `--hide-disabled-tools` を付けた場合だけ除きます。
 - **50 秒以内に応答する**: 60 秒で応答を諦めるエージェントがあるためです。それより長くかかる場合があるツールは、`internal/tools/operations.go` の `run` で処理を実行し、番号を返して続けます。
 - **画面を返すツールで `structuredContent` を使わない**: あると画像を捨てるエージェントがあるためです。JSON は `content` のテキストに書きます。
@@ -106,7 +113,7 @@ Hyper-V の操作は、.NET の `tweezers-worker.exe` に分けています。Hy
 `tweezers_help` と MCP のリソースは、`internal/tools/help/` の同じファイルを返します。
 
 - 上限値は、`internal/tools/help.go` がコードの定数から表を作ります。本文に書き写すと、定数を変えたときに食い違うためです。
-- `--allow-vm` の値は載せません。存在しない VM の名前など、`vm_list` が返さない名前を伝えてしまうためです。
+- `--allow-vm` の値は載せません。存在しない VM の名前など、`vm_list` が返さない名前を伝えてしまうためです。値を確かめるのは `tweezers_doctor` の役割です。
 - 話題を加える場合は、ファイルを置き、`helpTopics` と引数 `topic` の説明、`overview.md` の話題の表に加えます。
 - 1 話題は 19300 バイト以内にします。
 
@@ -125,16 +132,17 @@ Table: テストの内容
 | 対象 | 内容 |
 | --- | --- |
 | `cmd/tweezers` | コマンド ラインの出力先と終了コード、`register` の出力、文書のツール名とオプション名 |
-| `internal/tools` | ツールの許可、記録、引数の確認、入力の定義、並行した入力の順番、長い処理の番号と結果と中止、進捗の通知、help |
+| `internal/tools` | ツールの許可、記録、引数の確認、入力の定義、並行した入力の順番、長い処理の番号と結果と中止、進捗の通知、待機、画像の領域、構成の変更、ISO のパス、help |
+| `internal/doctor` | 診断の項目と、許可していない VM の名前が現れないこと |
 | `internal/session` | セッションの開始と終了、フォルダーのアクセス権、画像の削除 |
 | `internal/cli` | セッションを通した許可、操作ログ、引数の変換、画像の保存、終了コード、秘密がエラーに出ないこと |
 | `internal/doclinks` | 文書のリンク |
 | `internal/cred` | Windows 資格情報マネージャーでの登録、読み出し、削除 |
-| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、出力の上限。ゲストの代わりに、ホストの別のプロセスで実行する |
-| `internal/policy` | VM の名前と ID の照合、操作を選ぶ許可 |
+| `internal/guest` | スクリプトの出力、エラー、終了コードの受け渡しと、出力の上限。転送の内容の一致、上書き、上限、中止、一時的なファイルの削除。ゲストの代わりに、ホストの別のプロセスで実行する |
+| `internal/policy` | VM の名前と ID の照合、操作を選ぶ許可、フォルダー、スイッチ、上限 |
 | `internal/vmlock` | 同じプロセスと別のプロセスとの順番待ち |
 | `internal/worker` | `tweezers-worker` との通信、途中の行、要求の順番、時間切れ、取り消し、画面の変換 |
-| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出しと、作成したチェックポイントを特定する処理 |
+| `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し、作成したチェックポイントを特定する処理、画面の比較、構成と DVD ドライブの処理 |
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。
 
@@ -191,7 +199,7 @@ Table: 直接の依存
 | --- | --- |
 | `github.com/modelcontextprotocol/go-sdk` | MCP の公式 Go SDK |
 | `github.com/google/jsonschema-go` | 入力の定義と、引数の検査。Go SDK も使っている |
-| `golang.org/x/sys` | Windows API の呼び出し |
+| `golang.org/x/sys` | Windows API の呼び出し (資格情報、昇格の確認、ファイルのパス) |
 | `golang.org/x/term` | パスワードの入力、端末かどうかの判定 |
 | `System.Management` (NuGet) | WMI の呼び出し |
 

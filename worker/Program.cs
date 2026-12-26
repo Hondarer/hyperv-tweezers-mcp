@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Tweezers.Worker;
 
-const int ProtocolVersion = 5;
+const int ProtocolVersion = 6;
 
 if (args is ["--self-test"])
     return SelfTest.Run();
@@ -69,8 +69,20 @@ void Handle(Request r, Response response)
         case "list":
             response.Vms = hyperv.List();
             break;
+        case "status":
+            response.Status = hyperv.ReadStatus(Vm(r));
+            break;
+        case "info":
+            response.Info = hyperv.ReadInfo(Vm(r));
+            break;
+        case "switches":
+            response.Switches = hyperv.Switches();
+            break;
         case "screen":
-            response.Screen = hyperv.Capture(Vm(r), r.SettleMs, r.TimeoutMs);
+            response.Screen = hyperv.Capture(Vm(r), r.SettleMs, r.TimeoutMs, r.Region);
+            break;
+        case "screen_changed":
+            response.Changed = hyperv.ScreenChanged(Vm(r), r.Since, r.Region);
             break;
         case "type":
             response.Typed = hyperv.TypeText(Vm(r), r.Text ?? "", r.Layout ?? "", r.Slow);
@@ -82,10 +94,19 @@ void Handle(Request r, Response response)
             hyperv.CtrlAltDel(Vm(r));
             break;
         case "mouse":
-            hyperv.Mouse(Vm(r), r.Action ?? "", r.X, r.Y, r.Delta);
+            hyperv.Mouse(Vm(r), r.Action ?? "", r.X, r.Y, r.Delta, r.ToX, r.ToY);
             break;
         case "power":
             hyperv.Power(Vm(r), r.Action ?? "", r.TimeoutMs);
+            break;
+        case "dvd":
+            hyperv.Dvd(Vm(r), r);
+            break;
+        case "network":
+            hyperv.Network(Vm(r), r);
+            break;
+        case "configure":
+            hyperv.Configure(Vm(r), r);
             break;
         case "checkpoints":
             response.Checkpoints = hyperv.Checkpoints(Vm(r));
