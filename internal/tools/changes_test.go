@@ -254,7 +254,11 @@ func TestDVD(t *testing.T) {
 
 func TestISOLinks(t *testing.T) {
 	dir := t.TempDir()
-	outside := testISO(t, t.TempDir())
+	// The temporary folder of the CI has a short name (8.3), and the tool resolves it.
+	outside, err := filepath.EvalSymlinks(testISO(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
 	junction := filepath.Join(dir, "junction")
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", junction, filepath.Dir(outside)).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v: %s", err, out)
