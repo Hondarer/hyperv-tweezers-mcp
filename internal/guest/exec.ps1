@@ -15,7 +15,7 @@ try {
         $global:LASTEXITCODE = $null
         $global:tweezersExit = $null
         # "exit" ends this whole command. Its value is kept in a variable first, and "finally" still returns the
-        # result.
+        # result. The value is kept as an array, which tells an "exit" without a value from none at all.
         $given = $script
         $inserts = @()
         $tokens = $problems = $null
@@ -23,9 +23,9 @@ try {
         if (-not $problems) {
             $inserts = @(foreach ($e in $ast.FindAll({ $args[0] -is [Management.Automation.Language.ExitStatementAst] }, $true)) {
                 if ($e.Pipeline) {
-                    @{ at = $e.Pipeline.Extent.StartOffset; text = '($global:tweezersExit = ' }
-                    @{ at = $e.Pipeline.Extent.EndOffset; text = ')' }
-                } else { @{ at = $e.Extent.EndOffset; text = ' ($global:tweezersExit = 0)' } }
+                    @{ at = $e.Pipeline.Extent.StartOffset; text = '($global:tweezersExit = @(' }
+                    @{ at = $e.Pipeline.Extent.EndOffset; text = '))' }
+                } else { @{ at = $e.Extent.EndOffset; text = ' ($global:tweezersExit = @(0))' } }
             }) | Sort-Object { $_.at }
             foreach ($i in $inserts | Sort-Object { $_.at } -Descending) { $script = $script.Insert($i.at, $i.text) }
         }
@@ -77,7 +77,7 @@ try {
             if (-not $ended) {
                 if ($null -ne $global:tweezersExit) {
                     $failed = $false
-                    $code = [int]($global:tweezersExit -as [int])
+                    $code = if ($global:tweezersExit.Count -eq 1) { [int]($global:tweezersExit[0] -as [int]) } else { 0 }
                 } else { $code = $null; & $addError 'The script ended early, for example with exit in Invoke-Expression. Its exit code is not known.' }
             }
             $cut = { param($s) if ($s.Length -gt $limit) { $s.Substring(0, $limit) } else { $s } }
