@@ -234,6 +234,8 @@ Table: Verified scope
 | Target | Status | Method and environment |
 | --- | --- | --- |
 | Build, tests and self-test | Verified | CI (`windows-latest`) and Windows 11 |
+| `make build` and `make worker-test` while the executables in `dist/` are in use | Verified | Automated tests and Windows 11 |
+| Looking for data races | Verified | CI (`windows-latest`). Not checked on a local machine |
 | Creating a release and its build provenance | Verified | GitHub Actions |
 | Building on systems other than Windows | Unverified | None |
 

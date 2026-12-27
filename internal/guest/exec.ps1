@@ -54,7 +54,7 @@ try {
                     $e.InvocationInfo.DisplayScriptPosition = New-Object Management.Automation.Language.ScriptExtent $ends[0], $ends[1]
                 }
             } catch { }
-            # It also quotes the whole script then. The width keeps its lines in one piece.
+            # Write-Error outside of functions quotes the whole script. The width keeps its lines in one piece.
             ($e | Out-String -Width 4096).Trim().Replace($script, $given)
         }
         $out = New-Object Text.StringBuilder

@@ -234,6 +234,8 @@ Table: 検証済みの範囲
 | 対象 | 状態 | 方法と環境 |
 | --- | --- | --- |
 | ビルド、テスト、自己診断 | 検証済 | CI (`windows-latest`) と Windows 11 |
+| `dist/` の実行ファイルが使用中の場合の `make build` と `make worker-test` | 検証済 | 自動テストと Windows 11 |
+| データの競合の検出 | 検証済 | CI (`windows-latest`)。手元での実行は未確認 |
 | リリースの作成と来歴の証明 | 検証済 | GitHub Actions |
 | Windows 以外でのビルド | 未検証 | なし |
 
