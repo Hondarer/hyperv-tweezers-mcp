@@ -40,14 +40,17 @@ Table: Targets of make
 | Target | What it does |
 | --- | --- |
 | `make` | Static checks, tests, the build and the self-test of `tweezers-worker.exe` |
-| `make build` | Write `tweezers.exe` and `tweezers-worker.exe` to `dist/` |
+| `make build` | Build `tweezers.exe` and `tweezers-worker.exe` and put them into `dist/` |
+| `make tweezers`, `make worker` | Build only one of them and put it into `dist/` |
 | `make test` | Run the Go tests |
 | `make vet` | Run the static checks for Go |
-| `make worker-test` | Build `tweezers-worker.exe` and run its self-test |
+| `make worker-test` | Build `tweezers-worker.exe` in `dist/staging/` and run its self-test. It is not put into `dist/` |
 | `make release VERSION=v20261223.0.0` | Write the zip for a release and `SHA256SUMS` to `dist/release/` |
 | `make clean` | Delete the build outputs |
 
-`VERSION` sets the version that `tweezers version` prints. Without it, the result of `git describe` is used.
+The executables are built in `dist/staging/` and put into `dist/` after a check that neither of them is in use. While an agent or a session uses those in `dist/`, the build fails and replaces neither: if only one were new, different versions would run together. End the agents and sessions that use them, and run it again.
+
+`VERSION` is the version in both executables. `tweezers version` prints it, and [tweezers doctor](reference.md#doctor) compares the two. Without it, the result of `git describe` is used.
 
 ## Source layout
 
@@ -70,6 +73,7 @@ internal/vmfolder/     creating, checking and deleting the folders of the create
 internal/vmlock/       taking turns with a VM (shared by the processes of a user)
 internal/worker/       communication with tweezers-worker
 worker/                tweezers-worker (C#)
+scripts/place/         puts the built executables into dist/
 scripts/release.ps1    creates the zip for a release
 ```
 
@@ -155,6 +159,7 @@ Table: What the tests cover
 | `internal/vmfolder` | Creating and checking the folders of the created VMs, choosing the files to delete, following no links |
 | `internal/vmlock` | Waiting for calls of the same process and of another one |
 | `internal/worker` | Communication with `tweezers-worker`, progress lines, order of the requests, time limits, canceled calls, conversion of the screen |
+| `scripts/place` | Replacing both, and leaving both as they were when one is in use or a step fails |
 | `make worker-test` | WMI calls of the published `tweezers-worker.exe`, telling the kind of the guest, finding the checkpoint that was created, comparing screens, and handling the configuration and DVD drives |
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.

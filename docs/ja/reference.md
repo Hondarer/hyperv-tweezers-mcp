@@ -282,7 +282,7 @@ Table: 調べる内容
 
 | 対象 | 調べること |
 | --- | --- |
-| 実行ファイル | 版と、`tweezers-worker.exe` との通信の版の一致 |
+| 実行ファイル | 版と、`tweezers-worker.exe` との通信の版の一致。通信の版が同じでも、2 つの実行ファイルの版が違うか、分からなければ警告する |
 | 権限 | 昇格しているか、Hyper-V に接続できるか |
 | `--allow-vm`、`--allow-switch` | 見つからない値と、同じ名前のものが複数ある値 |
 | 許可した VM | 状態、ハートビート、統合サービス、アカウントの登録の有無。登録のある Linux の VM では、サーバーの鍵の登録の有無 |
@@ -291,7 +291,7 @@ Table: 調べる内容
 | 操作ログ | 書き込めるか。ファイルがなければ、作らずに、フォルダーがあるかだけを調べる |
 
 ```text
-ok      worker: protocol 8
+ok      worker: protocol 8, version v20261223.0.0
 ok      Hyper-V: connected
 error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
 ```

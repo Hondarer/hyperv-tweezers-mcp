@@ -14,9 +14,9 @@ Instructions for coding agents working in this repository. [docs/en/development.
 
 ## Build and test
 
-- `make build` writes both executables to `dist/`. Run `go vet ./...` and `go test ./...` before reporting a change as complete.
+- `make build` puts both executables into `dist/`. It fails and changes neither while one of them is in use; ask the user to end what uses them, and do not stop it yourself. Run `go vet ./...` and `go test ./...` before reporting a change as complete.
 - `make release VERSION=v20261223.0.0` packs the archive that the release workflow uploads when a GitHub release is published.
-- After a change in `worker/`, run `make worker-test`. Trimming mistakes do not fail the build; they appear only when the published exe runs.
+- After a change in `worker/`, run `make worker-test`. It works while `dist/` is in use. Trimming mistakes do not fail the build; they appear only when the published exe runs.
 - `go test` also checks the documents: links, tool names, option names and the help topics.
 - Tests do not use Hyper-V. Operate only a VM that the user named for testing, and never change its existing checkpoints.
 

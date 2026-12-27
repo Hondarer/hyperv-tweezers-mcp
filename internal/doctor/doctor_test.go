@@ -12,12 +12,14 @@ import (
 
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
 type fake struct {
-	calls []string
-	fail  string
+	calls   []string
+	fail    string
+	version string
 }
 
 func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
@@ -26,6 +28,8 @@ func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, er
 		return nil, errors.New("private VM")
 	}
 	switch req.Op {
+	case "hello":
+		return &worker.Response{Hello: &worker.Hello{Version: f.version}}, nil
 	case "list":
 		return &worker.Response{VMs: []worker.VM{{ID: "one", Name: "lab"}, {ID: "two", Name: "LAB"}, {ID: "three", Name: "private VM"}}}, nil
 	case "status":
@@ -81,12 +85,12 @@ func TestChecks(t *testing.T) {
 			if fail == "list" {
 				want("Hyper-V", "error", "cannot list")
 				want("--allow-vm", "warning", "skipped")
-				if lookups != 0 || !slices.Equal(f.calls, []string{"list", "switches"}) {
+				if lookups != 0 || !slices.Equal(f.calls, []string{"hello", "list", "switches"}) {
 					t.Errorf("calls %v, lookups %d", f.calls, lookups)
 				}
 				return
 			}
-			if lookups != 1 || !slices.Equal(f.calls, []string{"info one", "info two", "list", "status one", "status two", "switches"}) {
+			if lookups != 1 || !slices.Equal(f.calls, []string{"hello", "info one", "info two", "list", "status one", "status two", "switches"}) {
 				t.Errorf("calls %v, lookups %d", f.calls, lookups)
 			}
 			want(`--allow-vm "Lab"`, "error", "multiple")
@@ -120,6 +124,22 @@ func TestChecks(t *testing.T) {
 				t.Errorf("a server key of an unknown guest: %v", checks)
 			}
 		})
+	}
+}
+
+func TestWorkerVersion(t *testing.T) {
+	for _, tt := range []struct{ fail, version, status, detail string }{
+		{"", version.Version, "ok", "version " + version.Version},
+		{"", "v2", "warning", `version "v2" differs from tweezers "` + version.Version + `"`},
+		{"", "", "warning", "version unknown"},
+		{"hello", "", "warning", "version unknown"},
+	} {
+		c := Config{Worker: &fake{fail: tt.fail, version: tt.version}}
+		if !slices.ContainsFunc(c.Run(t.Context()), func(v Check) bool {
+			return v.Item == "worker" && v.Status == tt.status && strings.Contains(v.Detail, tt.detail) && (v.Fix == "") == (tt.status == "ok")
+		}) {
+			t.Errorf("%+v: %v", tt, c.Run(t.Context()))
+		}
 	}
 }
 
@@ -224,7 +244,7 @@ func TestCreateChecks(t *testing.T) {
 	want("host settings", "error", "cannot read")
 	c.Policy = policy.Policy{AllowVMs: []string{"none"}}
 	h.calls = 0
-	if checks = c.Run(t.Context()); h.calls != 1 || strings.Contains(fmt.Sprint(checks), "create") {
+	if checks = c.Run(t.Context()); h.calls != 2 || strings.Contains(fmt.Sprint(checks), "create") {
 		t.Errorf("checks without --allow-create: %v", checks)
 	}
 }

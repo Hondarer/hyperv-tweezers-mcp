@@ -282,7 +282,7 @@ Table: What is checked
 
 | Target | Check |
 | --- | --- |
-| Executables | The version, and whether the protocol of `tweezers-worker.exe` matches |
+| Executables | The version, and whether the protocol of `tweezers-worker.exe` matches. If it does, but the versions of the two executables differ or are not known, there is a warning |
 | Rights | Whether it runs elevated, and whether it can connect to Hyper-V |
 | `--allow-vm`, `--allow-switch` | Values that are not found, and values that several have as their name |
 | Allowed VMs | State, heartbeat, integration services, and whether an account is stored. For a Linux VM with an account, whether the key of its server is stored |
@@ -291,7 +291,7 @@ Table: What is checked
 | Audit log | Whether it can be written. If the file does not exist, it is not created, and only the folder is checked |
 
 ```text
-ok      worker: protocol 8
+ok      worker: protocol 8, version v20261223.0.0
 ok      Hyper-V: connected
 error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
 ```

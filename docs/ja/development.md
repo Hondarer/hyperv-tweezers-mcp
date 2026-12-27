@@ -40,14 +40,17 @@ Table: make のターゲット
 | ターゲット | 内容 |
 | --- | --- |
 | `make` | 静的検査、テスト、ビルド、`tweezers-worker.exe` の自己診断をまとめて行う |
-| `make build` | `dist/` に `tweezers.exe` と `tweezers-worker.exe` を作る |
+| `make build` | `tweezers.exe` と `tweezers-worker.exe` を作り、`dist/` に置く |
+| `make tweezers`、`make worker` | 片方だけを作り、`dist/` に置く |
 | `make test` | Go のテストを実行する |
 | `make vet` | Go の静的検査を実行する |
-| `make worker-test` | `tweezers-worker.exe` を作り、自己診断を実行する |
+| `make worker-test` | `tweezers-worker.exe` を `dist/staging/` に作り、自己診断を実行する。`dist/` には置かない |
 | `make release VERSION=v20261223.0.0` | `dist/release/` にリリース用の zip と `SHA256SUMS` を作る |
 | `make clean` | ビルドの生成物を削除する |
 
-`tweezers version` が表示する版は、`VERSION` で埋め込みます。省略すると `git describe` の結果になります。
+実行ファイルは `dist/staging/` に作り、両方が使われていないことを確かめてから `dist/` に置きます。`dist/` の実行ファイルをエージェントやセッションが使っている間は、どちらも置き換えずに失敗します。片方だけが新しくなると、違う版の組み合わせで動いてしまうためです。使っているエージェントとセッションを終了してから、もう一度実行してください。
+
+`VERSION` は、両方の実行ファイルに埋め込む版です。`tweezers version` が表示し、[tweezers doctor](reference.md#doctor) が両方を比べます。省略すると `git describe` の結果になります。
 
 ## ソースの構成
 
@@ -70,6 +73,7 @@ internal/vmfolder/     作った VM のフォルダーの作成、確認、削�
 internal/vmlock/       VM ごとの順番待ち (同じユーザーのプロセスで共有する)
 internal/worker/       tweezers-worker との通信
 worker/                tweezers-worker (C#)
+scripts/place/         作った実行ファイルを dist/ に置く
 scripts/release.ps1    リリース用の zip の作成
 ```
 
@@ -155,6 +159,7 @@ Table: テストの内容
 | `internal/vmfolder` | 作った VM のフォルダーの作成と確認、消すファイルの選び方、リンクをたどらないこと |
 | `internal/vmlock` | 同じプロセスと別のプロセスとの順番待ち |
 | `internal/worker` | `tweezers-worker` との通信、途中の行、要求の順番、時間切れ、取り消し、画面の変換 |
+| `scripts/place` | 両方の置き換え、使用中の場合と途中で失敗した場合に元のまま残ること |
 | `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し、ゲストの種類の判定、作成したチェックポイントを特定する処理、画面の比較、構成と DVD ドライブの処理 |
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。

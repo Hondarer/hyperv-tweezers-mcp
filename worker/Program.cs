@@ -64,7 +64,7 @@ void Handle(Request r, Response response)
     switch (r.Op)
     {
         case "hello":
-            response.Hello = new Hello { Protocol = ProtocolVersion };
+            response.Hello = new Hello { Protocol = ProtocolVersion, Version = Hello.OwnVersion };
             break;
         case "list":
             response.Vms = hyperv.List();

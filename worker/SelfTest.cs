@@ -243,6 +243,7 @@ internal static class SelfTest
             return progress == """{"id":7,"progress":0}""" && !line.Contains("progress")
                 && request is { Id: 7, Op: "keys", Modifiers: [91], Key: 82, Scancode: 53, Slow: true } && line.Contains("\"rgb565\":\"AQ==\"") && !line.Contains("error");
         });
+        ok &= Check("version", () => Hello.OwnVersion.Length > 0);
         return ok ? 0 : 1;
     }
 

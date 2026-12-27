@@ -181,6 +181,8 @@ type Host struct {
 // Hello is the answer to the first request.
 type Hello struct {
 	Protocol int `json:"protocol"`
+	// Version is that of the build. Older workers do not tell it.
+	Version string `json:"version"`
 }
 
 // VM is a virtual machine of the host.

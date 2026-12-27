@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
@@ -23,7 +24,10 @@ func runDoctorWorker(mode string) {
 		res := worker.Response{ID: req.ID}
 		switch req.Op {
 		case "hello":
-			res.Hello = &worker.Hello{Protocol: worker.ProtocolVersion}
+			res.Hello = &worker.Hello{Protocol: worker.ProtocolVersion, Version: version.Version}
+			if mode == "mixed" {
+				res.Hello.Version = "v2"
+			}
 			if mode == "old" {
 				res.Hello.Protocol--
 			}
@@ -76,6 +80,7 @@ func TestDoctorReport(t *testing.T) {
 		want       []string
 	}{
 		{"current", os.Args[0], nil, 0, []string{"ok", "protocol 8", "warning", "folder exists"}},
+		{"mixed", os.Args[0], nil, 0, []string{"warning worker: protocol 8", `version "v2" differs`, "same release", "connected"}},
 		{"old", os.Args[0], []string{"--allow-switch", "lan"}, 1, []string{"error", "protocol mismatch", "same release", "skipped", "--allow-switch"}},
 		{"current", os.Args[0], []string{"--allow-vm", "unknown"}, 1, []string{"error", "unknown", "not found"}},
 		{"current", os.Args[0], []string{"--allow-iso", missing}, 1, []string{"error", "--allow-iso", "folder unavailable", "connected"}},

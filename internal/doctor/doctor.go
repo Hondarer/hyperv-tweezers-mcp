@@ -75,7 +75,7 @@ func (c Config) Run(ctx context.Context) []Check {
 		}
 		r.add("Hyper-V", "warning", "skipped because the worker is unavailable", "Fix the worker first.")
 	} else {
-		r.add("worker", "ok", protocol, "")
+		c.version(ctx, &r, protocol)
 		if err != nil {
 			r.add("Hyper-V", "error", "cannot list VMs", "Check the Hyper-V service and membership in Hyper-V Administrators.")
 		} else {
@@ -111,6 +111,20 @@ func (c Config) Run(ctx context.Context) []Check {
 	r.folders("--allow-iso", c.Policy.ISO)
 	r.audit(c.AuditLog)
 	return r
+}
+
+// version tells whether both executables come from the same build. The protocol can be the same in different releases.
+func (c Config) version(ctx context.Context, r *report, protocol string) {
+	const fix = "Use both executables from the same release."
+	res, err := c.Worker.Call(ctx, worker.Request{Op: "hello"})
+	switch {
+	case err != nil || res.Hello == nil || res.Hello.Version == "":
+		r.add("worker", "warning", protocol+", version unknown", fix)
+	case res.Hello.Version != version.Version:
+		r.add("worker", "warning", fmt.Sprintf("%s, version %q differs from tweezers %q", protocol, res.Hello.Version, version.Version), fix)
+	default:
+		r.add("worker", "ok", protocol+", version "+res.Hello.Version, "")
+	}
 }
 
 func (r *report) folders(option string, paths []string) {

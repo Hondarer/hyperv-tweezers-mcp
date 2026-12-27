@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Serialization;
 
 namespace Tweezers.Worker;
@@ -218,6 +219,11 @@ internal sealed class SwitchInfo
 internal sealed class Hello
 {
     public int Protocol { get; set; }
+    public string Version { get; set; } = "";
+
+    /// <summary>The version that the build put into this exe.</summary>
+    internal static string OwnVersion =>
+        typeof(Hello).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
 }
 
 internal sealed class VmInfo
