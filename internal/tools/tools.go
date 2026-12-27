@@ -351,7 +351,18 @@ func (d Deps) input(ctx context.Context, tool, name, detail string, req worker.R
 	if err != nil {
 		return nil, nil, d.record(ctx, rec, err)
 	}
-	defer unlock()
+	ended := make(chan struct{})
+	req.Ended = func() { close(ended) }
+	defer func() {
+		select {
+		case <-ended:
+			unlock()
+		default:
+			// The call was canceled, but the worker still sends the rest of the input. That of another process
+			// must not mix with it.
+			go func() { <-ended; unlock() }()
+		}
+	}()
 	req.VM = vm.ID
 	res, err := d.Worker.Call(ctx, req)
 	if err != nil {

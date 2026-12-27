@@ -44,6 +44,10 @@ type Request struct {
 	// Watch is called with -1 when the request is sent after it waited for its turn, and with the percentage each
 	// time that Hyper-V reports a higher one. It must not block. Calls can come after Call returned for a canceled ctx.
 	Watch func(percent int) `json:"-"`
+
+	// Ended is called once when the worker is done with the request, also when it was never sent or the worker ended.
+	// It can come after Call returned for a canceled ctx.
+	Ended func() `json:"-"`
 }
 
 // Creation is a VM to create. The caller checked the values and holds the files open.

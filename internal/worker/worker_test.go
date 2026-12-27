@@ -199,6 +199,68 @@ func TestCancelHang(t *testing.T) {
 	}
 }
 
+// Ended comes once for every request, and for a canceled one only when the worker is done with it.
+func TestEnded(t *testing.T) {
+	count := func(req Request) (Request, chan time.Time) {
+		ended := make(chan time.Time, 2)
+		req.Ended = func() { ended <- time.Now() }
+		return req, ended
+	}
+	once := func(name string, ended chan time.Time) time.Time {
+		t.Helper()
+		var at time.Time
+		select {
+		case at = <-ended:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s: Ended was not called", name)
+		}
+		select {
+		case <-ended:
+			t.Errorf("%s: Ended was called twice", name)
+		case <-time.After(20 * time.Millisecond):
+		}
+		return at
+	}
+	short := func() context.Context {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	c := newFake(t, "")
+	pid(t, c)
+	for _, op := range []string{"pid", "fail", "crash"} {
+		req, ended := count(Request{Op: op})
+		c.Call(t.Context(), req)
+		once(op, ended)
+	}
+	pid(t, c)
+
+	slow, slowEnded := count(Request{Op: "slow"}) // takes 300 ms
+	start := time.Now()
+	if _, err := c.Call(short(), slow); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 250*time.Millisecond {
+		t.Errorf("canceled: %v after %s", err, time.Since(start))
+	}
+	waiting, waitingEnded := count(Request{Op: "crash"})
+	c.Call(short(), waiting)
+	never := once("canceled while it waited", waitingEnded)
+	if at := once("canceled", slowEnded); at.Sub(start) < 290*time.Millisecond || never.After(at) {
+		t.Errorf("canceled: ended after %s, the request that waited after %s", at.Sub(start), never.Sub(start))
+	}
+
+	c.turn <- struct{}{}
+	c.timeout = 200 * time.Millisecond
+	<-c.turn
+	hang, hangEnded := count(Request{Op: "hang"})
+	c.Call(short(), hang)
+	once("hang", hangEnded)
+
+	missing, missingEnded := count(Request{Op: "pid"})
+	if _, err := NewClient(os.Args[0]+".missing").Call(t.Context(), missing); !errors.Is(err, ErrStart) {
+		t.Errorf("no worker: %v", err)
+	}
+	once("no worker", missingEnded)
+}
+
 func TestRestart(t *testing.T) {
 	for _, op := range []string{"crash", "hang"} {
 		t.Run(op, func(t *testing.T) {

@@ -150,6 +150,8 @@ The tools that return the screen put the number of the image in `image` of the J
 
 `vm_type`, `vm_key` and `vm_mouse` send one input at a time to a VM. The next one waits until the one before it has returned its screen, so the returned screen does not show the input of another call. Inputs from other `tweezers` processes of the same user wait too.
 
+An input that has started is sent to its end even if the call is canceled, because stopping it could leave a key pressed. The next input waits until it has ended. With `slow`, 500 characters take about 30 seconds.
+
 `vm_screenshot`, `vm_exec`, copies, operations on power, checkpoints and the configuration, and creating and deleting VMs do not wait for them.
 
 ### Tool annotations
@@ -943,7 +945,7 @@ Table: Verified scope
 - With layouts other than the US and Japanese ones, some symbol keys of `vm_key` are at other places. If `layout` is not the layout of the guest, another key is pressed without an error.
 - While someone uses an enhanced session, the tools see and operate the console, which shows the lock screen, not the desktop of that session. Signing in there ends the enhanced session.
 - Only the `tweezers` processes of the same user wait for each other's input. People, programs in the guest and the `tweezers` of other users can still change the screen.
-- An input that has started is sent to its end even if the call is canceled. Another `tweezers` process of the same user can start its input meanwhile.
+- An input that has started cannot be stopped by canceling the call.
 - Anyone who can operate Hyper-V can change the notes of a checkpoint. The mark in them prevents mistakes, not deliberate changes.
 - `vm_exec` and copies work only with Windows guests, and with Linux guests that run an SSH server on port 22. They do not work with a VM whose integration service Key-Value Pair Exchange is disabled.
 - Connections to Linux guests do not support other ports, SSH certificates, ssh-agent, jump hosts, or servers that combine several ways to sign in.

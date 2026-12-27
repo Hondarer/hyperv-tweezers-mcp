@@ -22,6 +22,10 @@ const labID, prodID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "11111111-2222-333
 type fake struct{ calls []worker.Request }
 
 func (f *fake) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
+	if req.Ended != nil {
+		defer req.Ended()
+		req.Ended = nil // the tests compare the requests
+	}
 	f.calls = append(f.calls, req)
 	switch req.Op {
 	case "list":

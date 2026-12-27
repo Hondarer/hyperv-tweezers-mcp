@@ -244,6 +244,9 @@ type failing struct {
 
 func (f *failing) Call(ctx context.Context, req worker.Request) (*worker.Response, error) {
 	if req.Op == f.op {
+		if req.Ended != nil {
+			req.Ended()
+		}
 		return nil, errors.New("the VM is not running")
 	}
 	return f.fake.Call(ctx, req)

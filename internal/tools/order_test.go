@@ -43,6 +43,45 @@ func TestInputAndScreenStayTogether(t *testing.T) {
 	}
 }
 
+// late answers a canceled input at once, as worker.Client does, while the input goes on until the test ends it.
+type late struct {
+	fake
+	end chan struct{}
+}
+
+func (l *late) Call(ctx context.Context, r worker.Request) (*worker.Response, error) {
+	if r.Ended == nil {
+		return l.fake.Call(ctx, r)
+	}
+	go func() { <-l.end; r.Ended() }()
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestCanceledInputKeepsItsTurn(t *testing.T) {
+	l := &late{end: make(chan struct{})}
+	d := manageDeps(&manager{}, everything)
+	d.Worker = l
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, _, err := d.key(ctx, nil, keyIn{VM: "lab", Key: "enter"}); err == nil || time.Since(start) > 5*time.Second {
+		t.Errorf("canceled: %v after %s", err, time.Since(start))
+	}
+	soon, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	if unlock, err := vmlock.Lock(soon, vmlock.Input, labID); err == nil {
+		unlock()
+		t.Error("the turn was free while the input went on")
+	}
+	close(l.end)
+	unlock, err := vmlock.Lock(t.Context(), vmlock.Input, labID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+}
+
 func TestCanceledInputIsNotSent(t *testing.T) {
 	unlock, err := vmlock.Lock(t.Context(), vmlock.Input, labID)
 	if err != nil {

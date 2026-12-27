@@ -45,6 +45,10 @@ type host struct {
 }
 
 func (h *host) Call(_ context.Context, req worker.Request) (*worker.Response, error) {
+	if req.Ended != nil {
+		defer req.Ended()
+		req.Ended = nil
+	}
 	switch req.Op {
 	case "list":
 		return &worker.Response{VMs: []worker.VM{{ID: "id-1", Name: "lab", State: "running"}, {ID: "id-2", Name: "prod", State: "running"}}}, nil

@@ -48,13 +48,19 @@ func NewClient(path string) *Client {
 //
 // A canceled call leaves the worker running: an input that has been sent completes, so that no key stays pressed.
 func (c *Client) Call(ctx context.Context, req Request) (*Response, error) {
+	ended := req.Ended
+	if ended == nil {
+		ended = func() {}
+	}
 	select {
 	case c.turn <- struct{}{}:
 	case <-ctx.Done():
+		ended()
 		return nil, ctx.Err()
 	}
 	if err := ctx.Err(); err != nil { // both cases above can be ready
 		<-c.turn
+		ended()
 		return nil, err
 	}
 	type result struct {
@@ -65,7 +71,7 @@ func (c *Client) Call(ctx context.Context, req Request) (*Response, error) {
 	go func() {
 		// This goes on after ctx was canceled. Without it nobody would stop a worker that hangs in the canceled
 		// operation, and the calls after it would wait forever.
-		defer func() { <-c.turn }()
+		defer func() { <-c.turn; ended() }()
 		res, err := c.send(req)
 		done <- result{res, err}
 	}()
