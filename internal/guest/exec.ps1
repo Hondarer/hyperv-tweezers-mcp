@@ -33,11 +33,16 @@ try {
         # property that is not public tells the position in a form that can be converted. An error for which this does
         # not work stays as it is.
         $position = [Management.Automation.InvocationInfo].GetProperty('ScriptPosition', [Reflection.BindingFlags]'NonPublic, Public, Instance')
+        $own = { }.Ast.Extent.StartScriptPosition.GetFullScript()
         $format = {
             param($e)
             try {
                 $extent = $position.GetValue($e.InvocationInfo)
-                if ($inserts -and $extent.Text -and $extent.StartScriptPosition.GetFullScript() -ceq $script) {
+                if ($extent.Text -and $extent.StartScriptPosition.GetFullScript() -ceq $own) {
+                    # Outside of functions, Write-Error tells the position of the caller of the script, which is here.
+                    $none = New-Object Management.Automation.Language.ScriptPosition '', 0, 0, '', ''
+                    $e.InvocationInfo.DisplayScriptPosition = New-Object Management.Automation.Language.ScriptExtent $none, $none
+                } elseif ($inserts -and $extent.Text -and $extent.StartScriptPosition.GetFullScript() -ceq $script) {
                     $ends = foreach ($o in $extent.StartOffset, $extent.EndOffset) {
                         foreach ($i in $inserts) {
                             if ($i.at + $i.text.Length -le $o) { $o -= $i.text.Length } elseif ($i.at -lt $o) { $o = $i.at }
@@ -49,7 +54,7 @@ try {
                     $e.InvocationInfo.DisplayScriptPosition = New-Object Management.Automation.Language.ScriptExtent $ends[0], $ends[1]
                 }
             } catch { }
-            # Outside of functions, Write-Error quotes the whole script. The width keeps its lines in one piece.
+            # It also quotes the whole script then. The width keeps its lines in one piece.
             ($e | Out-String -Width 4096).Trim().Replace($script, $given)
         }
         $out = New-Object Text.StringBuilder

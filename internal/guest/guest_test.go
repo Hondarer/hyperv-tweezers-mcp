@@ -101,6 +101,7 @@ func TestErrorPosition(t *testing.T) {
 		{`if ($false) { exit 3 }; Invoke-Expression 'Get-Item C:\nope'`, 1, 1, `Get-Item C:\nope`},
 		{long + `Write-Error "bad"; exit 3`, 0, 0, ""},
 		{"Write-Error \"bad\"\r\nif ($false) { exit }; exit 3", 0, 0, ""},
+		{`Write-Error "bad"`, 0, 0, ""},
 		{`if ($false) { "no exit" }; Get-Item C:\nope`, 1, 28, `Get-Item C:\nope`},
 	} {
 		t.Run(tt.script, func(t *testing.T) {
@@ -109,11 +110,11 @@ func TestErrorPosition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Stderr == "" || strings.Contains(r.Stderr, "tweezersExit") {
+			if r.Stderr == "" || strings.Contains(r.Stderr, "tweezersExit") || strings.Contains(r.Stderr, "[scriptblock]") {
 				t.Errorf("errors: %s", r.Stderr)
 			}
 			if tt.line == 0 {
-				if want := strings.ReplaceAll(tt.script, "\r\n", "\n") + " : bad\n"; !strings.HasPrefix(r.Stderr, want) {
+				if want := strings.ReplaceAll(tt.script, "\r\n", "\n") + " : bad\n    + CategoryInfo"; !strings.HasPrefix(r.Stderr, want) || !strings.Contains(r.Stderr, "+ FullyQualifiedErrorId") {
 					t.Errorf("errors do not begin with the script: %s", r.Stderr)
 				}
 				return
