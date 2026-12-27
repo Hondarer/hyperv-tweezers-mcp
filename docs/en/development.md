@@ -48,7 +48,7 @@ Table: Targets of make
 | `make release VERSION=v20261223.0.0` | Write the zip for a release and `SHA256SUMS` to `dist/release/` |
 | `make clean` | Delete the build outputs. While an executable in `dist/` is in use, it fails and deletes nothing |
 
-The executables are built in `dist/staging/` and put into `dist/` after a check that neither of them is in use. While an agent or a session uses those in `dist/`, the build fails and replaces neither: if only one were new, different versions would run together. End the agents and sessions that use them, and run it again.
+The executables are built in `dist/staging/` and put into `dist/` after a check that neither of them is in use. While an agent or a session uses those in `dist/`, the build fails and replaces neither: if only one were new, different versions would run together. End the agents and sessions that use them, and run it again. The error tells the PIDs and the start times of the processes that use them.
 
 `VERSION` is the version in both executables. `tweezers version` prints it, and [tweezers doctor](reference.md#doctor) compares the two. Without it, the result of `git describe` is used.
 
@@ -159,7 +159,7 @@ Table: What the tests cover
 | `internal/vmfolder` | Creating and checking the folders of the created VMs, choosing the files to delete, following no links |
 | `internal/vmlock` | Waiting for calls of the same process and of another one |
 | `internal/worker` | Communication with `tweezers-worker`, progress lines, order of the requests, time limits, canceled calls, conversion of the screen |
-| `scripts/place` | Replacing both, telling whether they are in use, and leaving both as they were when one is in use or a step fails |
+| `scripts/place` | Replacing both, telling whether they are in use, the processes named in the error, and leaving both as they were when one is in use or a step fails |
 | `make worker-test` | WMI calls of the published `tweezers-worker.exe`, telling the kind of the guest, finding the checkpoint that was created, comparing screens, and handling the configuration and DVD drives |
 
 The build of `tweezers-worker.exe` removes code that is not used (trimming). If it removes too much, the build still succeeds and only running it fails. Always run `make worker-test` after a change in `worker/`.

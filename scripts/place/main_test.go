@@ -9,8 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const runEnv = "TWEEZERS_TEST_PLACE"
@@ -115,8 +118,15 @@ func TestInUse(t *testing.T) {
 			if line, _ := bufio.NewReader(stdout).ReadString('\n'); line != "running\n" {
 				t.Fatalf("the program: %q", line)
 			}
-			if err := unused(dist); err == nil || !strings.Contains(err.Error(), used+" is in use") {
-				t.Errorf("unused: %v", err)
+			in := regexp.MustCompile(regexp.QuoteMeta(used) + ` is in use by PID (\d+) \(started (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\)\. `)
+			err = unused(dist)
+			if err == nil {
+				t.Fatal("unused: no error")
+			}
+			if m := in.FindStringSubmatch(err.Error()); m == nil || m[1] != strconv.Itoa(cmd.Process.Pid) {
+				t.Errorf("unused: %v, want PID %d", err, cmd.Process.Pid)
+			} else if at, err := time.ParseInLocation(time.DateTime, m[2], time.Local); err != nil || time.Since(at).Abs() > time.Minute {
+				t.Errorf("started %s: %v", m[2], err)
 			}
 			for _, names := range [][]string{executables, {front}, {back}} {
 				if err := place(staging, dist, names); err == nil || !strings.Contains(err.Error(), used+" is in use") {
