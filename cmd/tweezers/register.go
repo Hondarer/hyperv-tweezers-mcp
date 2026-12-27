@@ -50,7 +50,7 @@ func parseRegister(args []string) (o options, agent, name string, fs *flag.FlagS
 	fs.StringVar(&name, "name", "tweezers", "`name` of the server in the agent: letters, digits, _ and -")
 	fs.BoolVar(&o.mcp, "mcp", false, "accepted and ignored; the registration always has it")
 	o.addTo(fs)
-	err = fs.Parse(args)
+	err = o.read(fs, args)
 	switch {
 	case err != nil:
 	case fs.NArg() != 0:
@@ -134,6 +134,17 @@ func (o options) args() ([]string, error) {
 	number("--max-cpu", o.policy.MaxCPU, "")
 	number("--max-memory", o.policy.MaxMemoryMB, "MB")
 	list("--allow-switch", o.policy.Switches)
+	if o.policy.AllowCreate {
+		argv = append(argv, "--allow-create")
+	}
+	for _, t := range o.policy.Templates {
+		argv = append(argv, "--allow-template", t.Name+"="+t.Path)
+	}
+	number("--max-vms", o.policy.MaxVMs, "")
+	number("--max-disk", o.policy.MaxDiskMB, "MB")
+	if o.policy.CreateDir != "" {
+		argv = append(argv, "--create-dir", o.policy.CreateDir)
+	}
 	if o.hide {
 		argv = append(argv, "--hide-disabled-tools")
 	}

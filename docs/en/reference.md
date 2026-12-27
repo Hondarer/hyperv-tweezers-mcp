@@ -29,7 +29,9 @@ tweezers session stop [--session NAME]
 tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
 tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [KEY=VALUE ...]
 tweezers credential set [--user NAME] [--password-stdin] [--key FILE] [--address HOST] [--host-key FINGERPRINT] VM
+tweezers credential set [--user NAME] [--password-stdin] [--key FILE] --template NAME
 tweezers credential delete VM
+tweezers credential delete --template NAME
 tweezers credential list
 tweezers doctor [options]
 tweezers version
@@ -75,15 +77,20 @@ Table: Startup options
 | `--allow-copy-from DIR` | None | Permit copying files of VMs into this folder of the host. Repeatable |
 | `--copy-limit SIZE` | `1GB` | Largest file that can be copied. Permits nothing by itself |
 | `--allow-iso DIR` | None | Permit inserting and ejecting the ISO files of this folder of the host. Repeatable |
-| `--max-cpu N` | None | Permit changing the number of virtual processors, up to N |
-| `--max-memory SIZE` | None | Permit changing the memory, up to this size |
+| `--max-cpu N` | None | Permit changing the number of virtual processors, up to N. It is also the limit of `vm_create` |
+| `--max-memory SIZE` | None | Permit changing the memory, up to this size. It is also the limit of `vm_create` |
 | `--allow-switch NAME` | None | Permit changing connections with the virtual switch of this name or ID. Repeatable |
+| `--allow-create` | Off | Permit creating VMs, and using and deleting the VMs that `tweezers` created ([Permitting the creation of VMs](#permitting-the-creation-of-vms)) |
+| `--allow-template NAME=PATH` | None | Permit using this virtual disk (`.vhdx`) as the template `NAME`. Repeatable |
+| `--max-vms N` | 4 | Largest number of VMs created by `tweezers` on the host |
+| `--max-disk SIZE` | `64GB` | Largest disk of a VM that is created from an ISO file |
+| `--create-dir DIR` | `tweezers` below the default folder of Hyper-V for virtual disks | Folder for the created VMs |
 | `--hide-disabled-tools` | Off | Leave the tools that are not permitted out of the list of tools |
 | `--audit-log FILE` | None | Append the tool calls to this file ([audit log](#audit-log)) |
 | `--worker PATH` | The folder of `tweezers.exe` | Path of `tweezers-worker.exe` |
 
 - The value of `--allow-vm` is not case-sensitive. A value in the form of a GUID, 36 characters with hyphens, is compared only with the IDs of VMs, and any other value only with their names.
-- `DIR` is an absolute path that starts with a drive. The folders below it are included. A folder that does not exist is an error at startup.
+- `DIR` is an absolute path that starts with a drive. For a permitted folder, the folders below it are included. A folder that does not exist is an error at startup.
 - `SIZE` is written like `512MB` or `4GB`. `1GB` is 1024 MB.
 - The permissions apply to all allowed VMs. To give VMs different ones, register several servers under different names.
 - The settings are fixed at startup. To change them, change the registration in the agent and start the server again.
@@ -109,6 +116,26 @@ CodeBlock: Example of permitting some of the actions
 - If an option is repeated, the actions of all of them are permitted.
 - An empty value and an unknown value are wrong usage, and so is `--allow-power=false`. `--allow-power=true` is the same as no value.
 - Each action is permitted on its own. With `apply` alone, a checkpoint can be applied by its ID or name.
+
+#### Permitting the creation of VMs
+
+With `--allow-create`, the agent can create VMs, and use and delete the VMs that `tweezers` created. They are told by the [mark in their notes](tools.md#mark-of-the-created-vms), so `--allow-vm` is not needed.
+
+```shell
+tweezers --mcp --allow-create --allow-template win11-clean=C:\templates\win11-clean.vhdx --max-vms 2 --allow-power --allow-exec
+```
+
+CodeBlock: Example of permitting the creation from a template
+
+- `--allow-template`, `--max-vms`, `--max-disk` and `--create-dir` need `--allow-create` too. Without it, they are an error at startup.
+- `NAME` takes up to 64 letters, digits, `.`, `_` and `-`. Case does not matter. A name can be used only once.
+- `PATH` is an absolute path that starts with a drive. A file that does not exist is an error at startup.
+- To permit the creation from ISO files, add `--allow-iso`. To permit connecting to a network, add `--allow-switch`.
+- Without `--max-cpu` and `--max-memory`, a created VM can have up to 2 virtual processors and 4 GB of memory.
+- `--max-vms` counts all VMs on the host that `tweezers` created, not only those of this server.
+
+> [!IMPORTANT]
+> With `--max-cpu` and `--max-memory`, `vm_configure` can also change the existing VMs that `--allow-vm` allows.
 
 ## Subcommands
 
@@ -152,7 +179,7 @@ Table: Operations of session
 Except for `session list`, `--session NAME` selects the session. Without it, the environment variable `TWEEZERS_SESSION` does, and without that the name is `default`. A name has up to 32 letters, digits, `.`, `_` and `-`.
 
 ```json
-{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[],"copy_to":[],"copy_from":[],"copy_limit_mb":1024,"iso":[],"max_cpu":0,"max_memory_mb":0,"switches":[]}}
+{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[],"copy_to":[],"copy_from":[],"copy_limit_mb":1024,"iso":[],"max_cpu":0,"max_memory_mb":0,"switches":[],"create":false,"templates":[],"max_vms":0,"max_disk_gb":0,"create_max_cpu":0,"create_max_memory_mb":0}}
 ```
 
 CodeBlock: Example of the output of session status
@@ -200,15 +227,17 @@ Table: Options of call
 
 ### credential
 
-Manages the accounts with which `vm_exec` and the copies of files sign in to the guests. An account is kept in the Windows Credential Manager of the user who runs the command, by the ID of the VM.
+Manages the accounts with which `vm_exec` and the copies of files sign in to the guests. An account is kept in the Windows Credential Manager of the user who runs the command, by the ID of the VM. The account of a template is kept by the name of the template.
 
 Table: Operations of credential
 
 | Operation | What it does |
 | --- | --- |
 | `credential set VM` | Store an account, replacing the one that is stored. Asks for the user name and the password. For a Linux VM that runs, it also stores the key of the SSH server |
+| `credential set --template NAME` | Store the account of a template. The VMs that were created from this template use it, unless they have an account of their own |
 | `credential delete VM` | Delete an account. Works with the name or ID of the VM at the time of storing, even if the VM no longer exists |
-| `credential list` | Print the ID and name of each VM, the user name, how to sign in (`password` or `key`) and the stored address, without the password and the key |
+| `credential delete --template NAME` | Delete the account of a template |
+| `credential list` | Print the ID (`template:NAME` for a template) and name of each VM, the user name, how to sign in (`password` or `key`) and the stored address, without the password and the key |
 
 `VM` is the name or ID of a VM. It is compared in the same way as [--allow-vm](#options).
 
@@ -216,11 +245,14 @@ Table: Options of credential set
 
 | Option | Description |
 | --- | --- |
+| `--template NAME` | Instead of the VM, the name given with [--allow-template](#permitting-the-creation-of-vms). Cannot be used with `--address` and `--host-key` |
 | `--user NAME` | User name in the guest |
 | `--password-stdin` | Read the password from the first line of standard input. Needs `--user` |
 | `--key FILE` | Linux only. File of the private key for the sign-in (format of OpenSSH or PEM). The password is used only for `sudo` and can be left out |
 | `--address HOST` | Linux only. IP address or host name of the SSH server, for when it is not found automatically |
 | `--host-key FINGERPRINT` | Linux only. Fingerprint of the key of the server (starts with `SHA256:`), instead of confirming it on the screen |
+
+For Linux guests, the account of a template is used only over a Hyper-V socket. The key of the server of a new VM is not stored, so over a network nothing would show who answers. To use the network, store an account for each VM.
 
 Write the options before the VM. There is no way to pass the password as an argument, because other programs can see command lines. Storing an account again replaces everything, including the key and the address.
 
@@ -255,10 +287,11 @@ Table: What is checked
 | `--allow-vm`, `--allow-switch` | Values that are not found, and values that several have as their name |
 | Allowed VMs | State, heartbeat, integration services, and whether an account is stored. For a Linux VM with an account, whether the key of its server is stored |
 | Permitted folders | Whether they exist |
+| With `--allow-create` | Whether it runs elevated, whether the files of the templates exist and are read-only, the number of created VMs, VMs and folders that remain from an interrupted creation, and whether the host is prepared for virtual TPMs |
 | Audit log | Whether it can be written. If the file does not exist, it is not created, and only the folder is checked |
 
 ```text
-ok      worker: protocol 7
+ok      worker: protocol 8
 ok      Hyper-V: connected
 error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
 ```
@@ -279,8 +312,8 @@ Table: Specification of the MCP server
 | --- | --- |
 | Transport | Standard input and output. Standard output carries MCP messages only; diagnostics go to standard error |
 | Server name | `tweezers` |
-| Tools | 22. All of them are listed, permitted or not. With `--hide-disabled-tools`, only the permitted ones |
-| Resources | 11, `tweezers://help/<topic>` (`text/markdown`) |
+| Tools | 24. All of them are listed, permitted or not. With `--hide-disabled-tools`, only the permitted ones |
+| Resources | 12, `tweezers://help/<topic>` (`text/markdown`) |
 | End | Ends when standard input is closed. The processes that `tweezers` started end too |
 
 ### Guidance for the agent
@@ -308,14 +341,14 @@ Table: Processes that tweezers starts
 
 | Process | Purpose |
 | --- | --- |
-| `tweezers-worker.exe` | Operating Hyper-V. One for the screen and input, one for power, checkpoints and the configuration, each started when it is first needed |
+| `tweezers-worker.exe` | Operating Hyper-V. One for the screen and input, one for power, checkpoints, the configuration, and creating and deleting VMs, each started when it is first needed |
 | `powershell.exe` | `vm_exec`, copies of files, and `exec` of `vm_wait` in Windows guests. One per call (for `vm_wait`, one per try) |
 
 `tweezers.exe` itself connects to Linux guests with SSH. It opens and closes a connection per call (for `vm_wait`, per try).
 
 The process for the screen and input also reads the list of checkpoints and the information about VMs, so that they do not wait for other operations.
 
-If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do operations on power, checkpoints and the configuration. `vm_exec` and copies together run one call at a time for each VM.
+If `tweezers-worker.exe` ends early, the next call starts it again. Screen and input operations run one at a time, and so do operations on power, checkpoints and the configuration together with creating and deleting VMs. `vm_exec` and copies together run one call at a time for each VM.
 
 The time limit for an answer of `tweezers-worker.exe` starts when it is the turn of the call. When the limit is reached, `tweezers-worker.exe` is stopped and an error is returned.
 
@@ -351,6 +384,8 @@ Table: Content of detail
 | `vm_dvd` | Action, ID of the drive and path of the ISO to insert |
 | `vm_configure` | Number of virtual processors and memory before and after the change |
 | `vm_network` | ID of the adapter, and IDs of the virtual switches before and after the change |
+| `vm_create` | Template or ISO file, generation, Secure Boot, TPM, number of virtual processors, memory, and name of the virtual switch. At the end, another line is written with the ID and the folder of the VM |
+| `vm_delete` | At the end, another line is written that tells whether the account was deleted, and where files remain |
 | `vm_exec` | Size of the script in bytes, and `sudo` if it was set |
 | `vm_copy_to`, `vm_copy_from` | Paths on the host and in the guest, and whether to replace. At the end, another line adds the size |
 | `vm_operation_status`, `vm_operation_cancel` | Number of the operation, or `unknown operation` if it was not found |
@@ -383,7 +418,8 @@ Table: Verified scope
 | Registration with agents | Verified | See the [User Guide](user-guide.md#verified-scope) |
 | `session`, `tools` and `call` | Verified | See [Using tweezers from Agents That Cannot Register MCP Servers](cli-without-mcp.md#verified-scope) |
 | Operating VMs with the tools | Verified | See the [Tools Reference](tools.md#verified-scope) |
-| `doctor` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows and Linux guests, generation 2) |
+| `doctor` | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Windows and Linux guests, generation 2). With `--allow-create`, also the warnings about a template that is not read-only and a folder without a VM |
+| Options that permit creating VMs, and `credential set --template` | Verified | Automated tests and a real machine (same host) |
 | `credential` for a Linux VM: `--password-stdin`, `--key`, `--host-key`, storing the key of the server over a Hyper-V socket and over the network, another key | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Debian 13 and Ubuntu 26.04, generation 2) |
 | Entering a passphrase and confirming the key of the server on the screen with `credential set`, and storing an address with `--address` | Unverified | Automated tests check reading the key, what each answer does, and the order of the addresses |
 
@@ -392,6 +428,6 @@ Table: Verified scope
 - Windows x64 hosts only.
 - The user must be in Hyper-V Administrators or Administrators.
 - Use `tweezers.exe` and `tweezers-worker.exe` from the same release. If their protocols differ, an error is returned.
-- An elevated process cannot copy files.
+- An elevated process cannot copy files, and cannot create or delete VMs.
 - `register` cannot print a VM name with `"` for `claude`, because PowerShell does not pass it correctly. Use the ID of the VM.
 - The audit log is not split by date or size.

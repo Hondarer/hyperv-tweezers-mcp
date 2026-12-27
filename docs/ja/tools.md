@@ -16,6 +16,7 @@
 - [電源](#電源)
 - [チェックポイント](#チェックポイント)
 - [構成の変更](#構成の変更)
+- [VM の作成と削除](#vm-の作成と削除)
 - [ゲストでのコマンド実行](#ゲストでのコマンド実行)
 - [ファイルの転送](#ファイルの転送)
 - [長い処理の照会と中止](#長い処理の照会と中止)
@@ -27,7 +28,7 @@
 
 ### VM の指定
 
-`vm` には、`--allow-vm` で許可された VM の名前か ID を指定します。大文字と小文字は区別しません。  
+`vm` には、`--allow-vm` で許可された VM の名前か ID を指定します。大文字と小文字は区別しません。`--allow-create` を付けた場合は、[tweezers が作った VM](#作った-vm-の印) も指定できます。  
 ハイフンで区切った 36 文字の GUID の形の値は、ID としてだけ照合します。その形の名前を付けた VM は、ID で指定します。
 
 Hyper-V では、複数の VM に同じ名前を付けられます。許可された VM のうち複数が同じ名前の場合はエラーになるため、`vm_list` が返す ID を使います。  
@@ -41,7 +42,7 @@ Table: 結果の形式
 
 | 形式 | ツール |
 | --- | --- |
-| JSON。`structuredContent` と `content` のテキストの両方に入る | `vm_list`、`vm_info`、`vm_wait`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_exec`、`vm_copy_to`、`vm_copy_from`、`vm_operation_status`、`vm_operation_cancel`、`tweezers_doctor` |
+| JSON。`structuredContent` と `content` のテキストの両方に入る | `vm_list`、`vm_info`、`vm_wait`、`vm_checkpoint_list`、`vm_checkpoint_create`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_create`、`vm_delete`、`vm_exec`、`vm_copy_to`、`vm_copy_from`、`vm_operation_status`、`vm_operation_cancel`、`tweezers_doctor` |
 | JSON と、結果を書いたテキスト。JSON は `structuredContent` に入る | `vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete` |
 | 画面。大きさを書いたテキスト、JSON のテキスト、PNG の画像の順に `content` に入る | `vm_screenshot`、`vm_type`、`vm_key`、`vm_mouse` |
 | Markdown のテキスト | `tweezers_help` |
@@ -80,6 +81,7 @@ Table: 画面を返すツールの JSON
 
 - `vm_power`、`vm_checkpoint_create`、`vm_checkpoint_apply`、`vm_checkpoint_delete`
 - `vm_dvd`、`vm_configure`、`vm_network`
+- `vm_create`、`vm_delete`
 - `vm_exec`、`vm_copy_to`、`vm_copy_from`
 
 応答を待つ時間に上限があるエージェントでも、結果を受け取れるようにするためです。50[秒] には、順番を待つ時間も含みます。終わらなかった場合は、処理を続けたまま番号を返します。
@@ -123,7 +125,7 @@ CodeBlock: 番号を返すときの結果の例
 
 - 結果は [vm_operation_status](#vm_operation_status) で受け取ります。元のツールを呼び直すと、同じ操作を 2 回行うことになります。
 - 番号を返した後は、呼び出しや接続が終わっても処理を続けます。`tweezers` かセッションが終わると、番号と結果は失われ、動いている `vm_exec` と転送は中止されます。Hyper-V の処理は最後まで進みます。
-- 番号を返す前に呼び出しを取り消すと、`vm_exec` と転送は中止します。電源、チェックポイント、構成の操作は、Hyper-V に要求した後なら最後まで進みます。
+- 番号を返す前に呼び出しを取り消すと、`vm_exec` と転送は中止します。電源、チェックポイント、構成の操作と、VM の作成と削除は、Hyper-V に要求した後なら最後まで進みます。
 - 番号を返した処理のうち、終わっていないものは 20 件までです。20 件ある間は、新しい長い処理を断ります。
 
 #### 進捗の通知
@@ -148,7 +150,7 @@ CodeBlock: 番号を返すときの結果の例
 
 `vm_type`、`vm_key`、`vm_mouse` は、同じ VM への入力を 1 つずつ行います。1 つの入力が画面を返すまで、次の入力は待ちます。そのため、返された画面に、別の呼び出しの入力は混ざりません。同じユーザーの別の `tweezers` からの入力も、順番を待ちます。
 
-`vm_screenshot`、`vm_exec`、転送、電源、チェックポイント、構成の操作は、この順番を待ちません。
+`vm_screenshot`、`vm_exec`、転送、電源、チェックポイント、構成の操作、VM の作成と削除は、この順番を待ちません。
 
 ### ツールの注釈
 
@@ -159,9 +161,9 @@ Table: ツールの注釈
 | 注釈 | ツール |
 | --- | --- |
 | `readOnlyHint: true` | `tweezers_help`、`tweezers_doctor`、`vm_list`、`vm_info`、`vm_wait`、`vm_screenshot`、`vm_checkpoint_list`、`vm_operation_status` |
-| `destructiveHint: false` | `vm_checkpoint_create` |
-| `destructiveHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_exec`、`vm_copy_to`、`vm_copy_from`、`vm_operation_cancel` |
-| `openWorldHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_exec`、`vm_network`。ゲストの中から、ほかの機器やサービスに作用する場合がある |
+| `destructiveHint: false` | `vm_checkpoint_create`、`vm_create` |
+| `destructiveHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_power`、`vm_checkpoint_apply`、`vm_checkpoint_delete`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_delete`、`vm_exec`、`vm_copy_to`、`vm_copy_from`、`vm_operation_cancel` |
+| `openWorldHint: true` | `vm_type`、`vm_key`、`vm_mouse`、`vm_exec`、`vm_network`、`vm_create`。ゲストの中から、ほかの機器やサービスに作用する場合がある |
 
 ## ツール一覧
 
@@ -187,6 +189,8 @@ Table: ツール一覧
 | `vm_dvd` | ISO ファイルを接続し、取り外す | `--allow-iso` |
 | `vm_configure` | 仮想プロセッサの数とメモリを変える | `--max-cpu`、`--max-memory` |
 | `vm_network` | ネットワーク アダプターの接続先を変える | `--allow-switch` |
+| `vm_create` | テンプレートか ISO から VM を作る | `--allow-create` |
+| `vm_delete` | `tweezers` が作った VM を、ディスクと一緒に削除する | `--allow-create` |
 | `vm_exec` | ゲストでスクリプトを実行する (Windows では PowerShell、Linux では bash か sh) | `--allow-exec` |
 | `vm_copy_to` | ホストのファイルをゲストに送る | `--allow-copy-to` |
 | `vm_copy_from` | ゲストのファイルをホストに受け取る | `--allow-copy-from` |
@@ -220,6 +224,7 @@ Table: 話題
 | `linux` | Linux ゲストでのコマンドの実行と転送の違い (SSH、`sudo`、パス、エラー) |
 | `wait` | VM の状態、状態と画面の変化の待機、診断 |
 | `configure` | ISO、仮想プロセッサ、メモリ、ネットワーク |
+| `create` | テンプレートと ISO からの VM の作成と、削除 |
 | `policy` | 許可の範囲と、拒否されたときの対応 |
 | `limits` | 上限値と、できないこと |
 | `shell` | MCP を使えないエージェントのための `tweezers call` |
@@ -236,7 +241,7 @@ Table: vm_list の結果
 
 | フィールド | 説明 |
 | --- | --- |
-| `vms` | VM の配列。各要素は `id`、`name`、`state` |
+| `vms` | VM の配列。各要素は `id`、`name`、`state`。`tweezers` が作った VM では、`created` (`true`) と、テンプレートから作った場合の `template` (テンプレートの名前) も返す |
 | `hidden` | ホストにある、許可されていない VM の数 |
 | `permitted` | 画面の取得のほかに許可された操作。下の表のとおり |
 
@@ -250,6 +255,13 @@ Table: permitted の内容
 | `copy_limit_mb` | 転送できるファイルの大きさの上限 (MB) |
 | `max_cpu`、`max_memory_mb` | 変えられる仮想プロセッサの数とメモリ (MB) の上限。許可されていなければ 0 |
 | `switches` | 許可された仮想スイッチの配列 |
+| `create` | `vm_create` と `vm_delete` が許可されているか |
+| `templates` | `vm_create` で使えるテンプレートの名前の配列。ファイルのパスは返さない |
+| `max_vms` | ホストに置ける、作った VM の数の上限 |
+| `max_disk_gb` | ISO から作る VM のディスクの大きさの上限 (GB) |
+| `create_max_cpu`、`create_max_memory_mb` | `vm_create` での仮想プロセッサの数とメモリ (MB) の上限 |
+
+`create` が `false` の場合、VM の作成の上限は 0 です。
 
 `state` は `running`、`off`、`saved`、`paused`、`starting`、`stopping` のいずれかです。そのほかの状態は `other (番号)` と表示します。
 
@@ -260,7 +272,8 @@ Table: permitted の内容
   "permitted": {
     "input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": [],
     "copy_to": ["C:\\work\\to-vm"], "copy_from": [], "copy_limit_mb": 1024,
-    "iso": [], "max_cpu": 0, "max_memory_mb": 0, "switches": []
+    "iso": [], "max_cpu": 0, "max_memory_mb": 0, "switches": [],
+    "create": false, "templates": [], "max_vms": 0, "max_disk_gb": 0, "create_max_cpu": 0, "create_max_memory_mb": 0
   }
 }
 ```
@@ -544,7 +557,7 @@ VM がオフか、保存された状態のときだけ使えます。適用後�
 
 ## 構成の変更
 
-VM の構成を変えるツールです。[長い処理](#長い処理) として実行し、待つ時間の上限は 300[秒] です。始まると中止できません。
+既存の VM の構成を変えるツールです。[長い処理](#長い処理) として実行し、待つ時間の上限は 300[秒] です。始まると中止できません。
 
 ### vm_dvd
 
@@ -612,6 +625,95 @@ Table: vm_network の引数
 - 接続先と、今の接続先の両方が、[--allow-switch](reference.md#オプション) で許可されている必要があります。許可していないスイッチから切り離すこともできません。
 - 結果の `before` と `after` に、仮想スイッチの名前を返します。切り離した状態では省略します。
 - VLAN などの、アダプターのほかの設定は変えません。
+
+## VM の作成と削除
+
+VM を作り、要らなくなったら削除するツールです。[--allow-create](reference.md#作成の許可) が必要です。昇格した `tweezers` では使えません。どちらも [長い処理](#長い処理) として実行し、始まると中止できません。
+
+### 作った VM の印
+
+`vm_create` は、作った VM のメモに次の行を書きます。
+
+```text
+Created by tweezers 01234567-89ab-cdef-0123-456789abcdef
+Folder: fedcba98-7654-3210-fedc-ba9876543210
+Template: win11-clean
+```
+
+CodeBlock: 作った VM のメモの例
+
+1 行目の ID が VM の ID と一致する場合だけ、`tweezers` が作った VM とみなします。複製やインポートで別の ID になった VM は含みません。`Folder` は VM の専用フォルダーの名前、`Template` は元のテンプレートの名前です。
+
+`--allow-create` を付けると、この印のある VM を、`--allow-vm` で許可した VM と同じように使えます。ほかのサーバーやセッションが作った VM も含みます。入力、電源、`vm_exec` などには、それぞれの許可が必要です。`--allow-create` がなければ、印は許可に影響しません。
+
+作っている途中の VM の印は、`Creating by tweezers` で始まります。この印の VM は、使うことも削除することもできません。
+
+### vm_create
+
+テンプレートか ISO から、新しい VM を作ります。作った VM は停止しています。[vm_power](#vm_power) の `start` で起動します。
+
+Table: vm_create の引数
+
+| 引数 | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `name` | 文字列 | ○ | 新しい VM の名前。100 文字まで。ホストにある VM と同じ名前と、ID の形の名前は使えない |
+| `template` | 文字列 | | テンプレートの名前。`permitted` の `templates` にあるもの |
+| `iso` | 文字列 | | [--allow-iso](reference.md#オプション) で許可したフォルダーの、ISO ファイルの絶対パス |
+| `disk_mode` | 文字列 | | テンプレートの場合だけ。`differencing` (差分ディスク。既定) か `full` (全体の複製) |
+| `disk_gb` | 整数 | | ISO の場合だけ。空のディスクの大きさ (GB)。既定は 64 |
+| `generation` | 整数 | | 世代。1 か 2 (既定)。テンプレートの OS に合わせる |
+| `secure_boot` | 文字列 | | セキュア ブートの証明書。`windows` (既定)、`linux`、`off`。第 1 世代は `off` だけ |
+| `tpm` | 真偽値 | | 仮想 TPM を付ける。第 2 世代だけ。Windows 11 のセットアップに必要。既定は `false` |
+| `cpu` | 整数 | | 仮想プロセッサの数。既定は 2 |
+| `memory_mb` | 整数 | | 固定のメモリの大きさ (MB)。2 の倍数。既定は 4096 |
+| `switch` | 文字列 | | [--allow-switch](reference.md#オプション) で許可した仮想スイッチの名前か ID。省略すると、どこにもつながない |
+
+- `template` と `iso` は、どちらか 1 つだけを指定します。
+- `disk_gb`、`cpu`、`memory_mb` の既定値は、上限のほうが小さければ上限の値になります。上限を超える値はエラーになります。
+- ディスク、ISO の順に起動します。空のディスクからは起動できないため、最初は ISO から、OS を入れた後はディスクから起動します。
+- 自動チェックポイントは無効にします。そのほかの設定は、Hyper-V の既定値です。
+- 失敗した場合は、作りかけの VM とファイルを消します。消せなかった場合は、残った場所をエラーに書きます。
+
+結果に、`id`、`name`、`template`、`generation`、`cpu`、`memory_mb`、`disk_mode`、`disk_gb`、`tpm`、`switch` を返します。該当しないものは省略します。
+
+```json
+{
+  "state": "done",
+  "id": "01234567-89ab-cdef-0123-456789abcdef", "name": "build-1", "template": "win11-clean",
+  "generation": 2, "cpu": 2, "memory_mb": 4096, "disk_mode": "differencing", "tpm": true
+}
+```
+
+CodeBlock: vm_create の結果の例
+
+#### テンプレートのディスク
+
+Table: disk_mode の違い
+
+| 値 | 作るもの | 条件 |
+| --- | --- | --- |
+| `differencing` | テンプレートからの変更だけを保存するディスク。すぐに作れて、場所を取らない | テンプレートのファイルが読み取り専用であること。使っている VM がある間、テンプレートを変えたり移したりしないこと |
+| `full` | テンプレートとは別の、全体の複製 | 置き場所に、テンプレートのファイルの大きさ以上の空きがあること |
+
+テンプレートが変わると、差分ディスクは壊れます。Hyper-V はその変化を必ずしも検出しないため、読み取り専用でないテンプレートでは、差分ディスクを作りません。テンプレート自体が差分ディスクの場合は、どちらの方法でも断ります。
+
+### vm_delete
+
+`tweezers` が作った VM を、ディスクとチェックポイントも含めて削除します。元に戻せません。引数は `vm` だけです。
+
+- 稼働中、一時停止中、保存された状態の VM も、確認せずに電源を切って削除します。`--allow-power` は要りません。
+- [印](#作った-vm-の印) のない VM は、`--allow-vm` で許可していても削除できません。
+- VM が専用フォルダーの外に移されている場合、専用フォルダーに読み取り専用のファイルかテンプレートがある場合は、何も消さずに断ります。
+- 専用フォルダーの中の、仮想ディスクと Hyper-V のファイルだけを消します。テンプレート、ISO、専用フォルダーの外のディスクは消しません。
+- VM に登録したアカウントも削除します。テンプレートのアカウントは残します。
+
+Table: vm_delete の結果
+
+| フィールド | 説明 |
+| --- | --- |
+| `message` | 削除したこと |
+| `account_removed` | VM に登録したアカウントを削除したか。登録がなければ `false` |
+| `left` | 想定外のファイルが残った場合の、フォルダーの場所。何も残らなければ省略 |
 
 ## ゲストでのコマンド実行
 
@@ -749,7 +851,7 @@ Table: vm_operation_status の引数
 - 中止したスクリプトの出力は失われます。スクリプトが起動したプログラムは、動き続ける場合があります。
 - 中止した転送では、受け取る側のファイルは変わりません。
 - 中止した処理を `vm_operation_status` で調べると、中止したことを書いたエラーを返します。
-- 電源、チェックポイント、構成の操作と、終わった処理は中止できず、エラーになります。
+- 電源、チェックポイント、構成の操作、VM の作成と削除、終わった処理は中止できず、エラーになります。
 
 ## 診断
 
@@ -817,8 +919,16 @@ Table: 検証済みの範囲
 | Linux ゲストでの両方向のファイルの転送: 20 MiB のファイル、空白、引用符、日本語を含む名前、上書きの拒否、書けない場所 | 検証済 | 同じ環境。パスワードで、Hyper-V ソケットとネットワークの両方で確認 |
 | Linux ゲストでの `vm_wait` の `exec`: IP アドレスが変わる再起動の後と、サインインを拒否された場合 | 検証済 | 同じ環境 |
 | Red Hat 系、Ubuntu 24.04 以前、systemd を使わない Linux と、Default Switch のほかの仮想スイッチでの、Linux の `vm_exec` と転送 | 未検証 | なし |
+| テンプレートからの Linux の VM の作成、`vm_exec`、削除: 差分ディスクと全体の複製 | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Debian 13、第 2 世代、`secure_boot` は `linux`、Default Switch)。テンプレートのアカウントを、Hyper-V ソケットで使って確認 |
+| テンプレートからの Windows の VM の作成、`vm_exec`、削除: 差分ディスク、仮想 TPM あり | 検証済 | 同じホスト。`sysprep` で一般化した Windows 11 Pro、第 2 世代、`secure_boot` は `windows`、Default Switch |
+| 全体の複製での Windows の VM の作成 | 未検証 | Linux の VM で確認 |
+| ISO からの VM の作成とインストール | 検証済 | 同じホスト。Debian 13 (第 2 世代、`secure_boot` は `linux`) と Windows 11 Pro (第 2 世代、仮想 TPM あり)。第 1 世代は、Debian 13 の ISO からの起動まで確認 |
+| `vm_delete`: 稼働中の VM、チェックポイントがある VM、想定外のファイルがある場合の `left`、印がない VM と読み取り専用のファイルがある場合の拒否 | 検証済 | 自動テストと実機 (同じホスト)。削除の後に、フォルダーが残らず、テンプレートの内容が変わらないことを確認 |
+| 読み取り専用でないテンプレートの差分ディスクと、差分ディスクのテンプレートの拒否、台数の上限 | 検証済 | 同上 |
+| 作成の途中で失敗した場合の片付け | 検証済 | 自動テスト。実機での途中の失敗は未確認 |
+| 仮想 TPM の準備がないホストでの作成の拒否 | 未検証 | なし |
 | `tweezers_doctor` | 検証済 | 自動テスト。同じ診断をするコマンドを実機で実行して確認 |
-| 昇格したプロセスでの転送の拒否 | 検証済 | 自動テスト |
+| 昇格したプロセスでの転送と、VM の作成と削除の拒否 | 検証済 | 自動テスト |
 | 第 1 世代の VM での `vm_info`、`vm_dvd`、`vm_network` | 未検証 | なし |
 | 物理ディスクや複数のネットワーク アダプターがある VM での `vm_info` と `vm_network` | 未検証 | なし |
 
@@ -841,11 +951,13 @@ Table: 検証済みの範囲
 - Windows ゲストの `vm_exec` では、コンソールの文字コードと異なる UTF-8 を出力するプログラムで、文字化けすることがあります。
 - `vm_exec` が順番に実行するのは、同じユーザーの `tweezers` からの呼び出しだけです。ほかのプログラムやユーザーが同じ Windows の VM に PowerShell Direct で同時に接続すると、`資格情報が無効です` などのエラーで失敗することがあります。
 - `vm_exec` のスクリプトの中の `Invoke-Expression` で `exit` を実行すると、終了コードは分かりません。この場合は `failed` が `true` になります。
-- 電源、チェックポイント、構成の操作は、始まると中止できません。
+- 電源、チェックポイント、構成の操作と、VM の作成と削除は、始まると中止できません。
 - 長い処理の結果は、`tweezers` を起動し直すと読めません。
 - 画面を返すツールの画像が、エージェントのモデルに渡るかどうかは、エージェントの作りによります。
 - ドラッグに使えるのは、左ボタンだけです。
 - 転送できるのは、1 回にファイル 1 つです。ファイルの日時、属性、アクセス権は引き継ぎません。
 - `vm_copy_from` で、`overwrite` を指定せずに受け取るには、ホストのフォルダーが NTFS などのハード リンクを使えるファイル システムにある必要があります。exFAT では、`overwrite` を `true` にします。
 - `started` は稼働時間から計算するため、数秒ずれることがあります。保存した VM を起動した場合も新しくなり、一時停止の後も動くことがあります。`vm_wait` の `restarted` は、これらを再起動と区別しません。
-- VM の作成と削除、ディスクの追加、起動の順序の変更、仮想スイッチの作成は提供していません。
+- 既存の VM の複製、VM のエクスポートとインポート、テンプレートの作成、ディスクの追加と拡張、起動の順序の変更、入れ子の仮想化の設定、仮想スイッチの作成は提供していません。
+- VM のメモの印は、Hyper-V を操作できる人やプログラムが書き換えられます。印を消すと、`tweezers` はその VM を、作ったものとして扱いません。
+- テンプレートのアカウントで Linux ゲストにつなげるのは、Hyper-V ソケットだけです。

@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Tweezers.Worker;
 
-const int ProtocolVersion = 7;
+const int ProtocolVersion = 8;
 
 if (args is ["--self-test"])
     return SelfTest.Run();
@@ -107,6 +107,18 @@ void Handle(Request r, Response response)
             break;
         case "configure":
             hyperv.Configure(Vm(r), r);
+            break;
+        case "host":
+            response.Host = hyperv.Host();
+            break;
+        case "image":
+            response.Image = hyperv.Image(r.Path ?? "");
+            break;
+        case "create":
+            response.Created = hyperv.Create(r.Create ?? throw new OperationException("the VM to create is missing"), r.TimeoutMs);
+            break;
+        case "delete":
+            hyperv.Delete(Vm(r), r.Path ?? "", r.TimeoutMs);
             break;
         case "checkpoints":
             response.Checkpoints = hyperv.Checkpoints(Vm(r));

@@ -49,6 +49,32 @@ internal sealed class Request
     public int Cpu { get; set; }
     /// <summary>All memory settings, also those that stay. Null leaves them as they are.</summary>
     public MemoryInfo? Memory { get; set; }
+    /// <summary>The VM to create.</summary>
+    public Creation? Create { get; set; }
+}
+
+/// <summary>A VM to create. The front end checked the values and holds the files open.</summary>
+internal sealed class Creation
+{
+    public string Name { get; set; } = "";
+    /// <summary>Existing empty folder for the configuration and the disk. Its name is part of the mark in the notes.</summary>
+    public string Folder { get; set; } = "";
+    /// <summary>Name of the template, for the mark. Null for an ISO.</summary>
+    public string? Template { get; set; }
+    /// <summary>Virtual disk of the template. Null creates an empty disk.</summary>
+    public string? Source { get; set; }
+    /// <summary>Copies the whole template instead of creating a differencing disk.</summary>
+    public bool FullCopy { get; set; }
+    public int DiskGb { get; set; }
+    public string? Iso { get; set; }
+    public int Generation { get; set; }
+    /// <summary>windows, linux or off.</summary>
+    public string SecureBoot { get; set; } = "";
+    public bool Tpm { get; set; }
+    public int Cpu { get; set; }
+    public int MemoryMb { get; set; }
+    /// <summary>ID of the switch. Null leaves the adapter unconnected.</summary>
+    public string? Switch { get; set; }
 }
 
 /// <summary>A part of the screen in pixels.</summary>
@@ -77,6 +103,19 @@ internal sealed class Response
     public Status? Status { get; set; }
     public Info? Info { get; set; }
     public List<SwitchInfo>? Switches { get; set; }
+    public HostInfo? Host { get; set; }
+    public DiskInfo? Image { get; set; }
+    /// <summary>ID of the VM that was created.</summary>
+    public string? Created { get; set; }
+}
+
+/// <summary>What creating a VM needs to know about the host.</summary>
+internal sealed class HostInfo
+{
+    /// <summary>Folder for virtual disks in the settings of Hyper-V.</summary>
+    public string DiskFolder { get; set; } = "";
+    /// <summary>The host has a certificate for virtual TPMs.</summary>
+    public bool Tpm { get; set; }
 }
 
 /// <summary>What tells whether a VM is ready. It is quick to read.</summary>
@@ -186,6 +225,10 @@ internal sealed class VmInfo
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string State { get; set; } = "";
+    /// <summary>The lines that tweezers wrote into the notes. Null when there are none.</summary>
+    public string? Mark { get; set; }
+    /// <summary>Folder of the configuration, only together with Mark.</summary>
+    public string? Folder { get; set; }
 }
 
 internal sealed class CheckpointInfo

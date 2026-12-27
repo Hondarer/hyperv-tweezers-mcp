@@ -66,6 +66,7 @@ internal/session/      socket and files of the sessions
 internal/tools/        MCP tools and help
 internal/tools/help/   text of the help (English, one file per topic)
 internal/version/      version
+internal/vmfolder/     creating, checking and deleting the folders of the created VMs
 internal/vmlock/       taking turns with a VM (shared by the processes of a user)
 internal/worker/       communication with tweezers-worker
 worker/                tweezers-worker (C#)
@@ -100,7 +101,12 @@ To copy a file to or from a Windows guest, `internal/guest/copy.go` runs `copy.p
 - **List tools that are not permitted too**: the error of a call tells which option is needed. They are left out only if the user adds `--hide-disabled-tools`.
 - **Answer within 50 seconds**: some agents give up after 60. A tool that can take longer does its work with `run` of `internal/tools/operations.go`, which returns a number and lets the work go on.
 - **No `structuredContent` for the tools that return the screen**: some agents drop the image when it is there. The JSON is a text in `content`.
-- **Do not delete what was there before**: only checkpoints with the mark of `tweezers` can be deleted.
+- **Do not delete what was there before**: only checkpoints and VMs with the mark of `tweezers` can be deleted.
+- **Put the ID in the mark**: when a VM is copied, its notes are copied too. A mark with another ID is ignored, so that a copied VM is not deleted. The ID is not known before the VM is created, so it is created with a preliminary mark, which is replaced after all settings are done. A VM with the preliminary mark cannot be used.
+- **Choose the files to delete by their kind**: only `internal/vmfolder` deletes files of VMs. It deletes only virtual disks and files of Hyper-V in the folder of the VM, and follows no links. If there is a read-only file or a template, the deletion is refused before the VM is removed, because the user may use the disk of a created VM as a template.
+- **Keep the parent disk unchanged**: if the parent of a differencing disk changes, the VM breaks. Hyper-V does not always notice this, so templates that are not read-only or are differencing disks themselves are refused.
+- **Create one VM at a time**: if another process created one between the count and the creation, the limit would be exceeded. `internal/vmlock` makes the processes of a user take turns.
+- **Do not send the account of a template over a network**: the key of the server of a new VM is not stored. In Linux guests, the account is used only over a Hyper-V socket, where the other end is certain.
 - **Write in English**: comments, tool descriptions, errors and the help are in English. `AGENTS.md` in the repository defines how to write documents.
 
 ## Adding a tool
@@ -145,7 +151,8 @@ Table: What the tests cover
 | `internal/doclinks` | Links in the documents |
 | `internal/cred` | Storing, reading and deleting in Windows Credential Manager |
 | `internal/guest` | Output, errors and exit codes of scripts, and the limit of the output. For copies: equal contents, replacing, the limit, stopping, and deleting temporary files. Scripts run in another process on the host instead of a guest. For SSH, a server for tests is used: the order of the addresses, the check of the server key, the number of sign-ins, what `sudo` receives, and stopping |
-| `internal/policy` | Comparing the names and IDs of VMs, permitting some of the actions, folders, switches and limits |
+| `internal/policy` | Comparing the names and IDs of VMs, permitting some of the actions, folders, switches and limits, permitting created VMs and templates |
+| `internal/vmfolder` | Creating and checking the folders of the created VMs, choosing the files to delete, following no links |
 | `internal/vmlock` | Waiting for calls of the same process and of another one |
 | `internal/worker` | Communication with `tweezers-worker`, progress lines, order of the requests, time limits, canceled calls, conversion of the screen |
 | `make worker-test` | WMI calls of the published `tweezers-worker.exe`, telling the kind of the guest, finding the checkpoint that was created, comparing screens, and handling the configuration and DVD drives |

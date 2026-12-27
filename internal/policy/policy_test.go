@@ -140,3 +140,37 @@ func TestResourcePermissions(t *testing.T) {
 		t.Errorf("zero policy: %+v", p)
 	}
 }
+
+func TestCreatedVMs(t *testing.T) {
+	const id, other = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "11111111-2222-3333-4444-555555555555"
+	mark := "Created by tweezers " + id + "\nFolder: f"
+	created, copied, half := worker.VM{ID: id, Name: "new", Mark: mark}, worker.VM{ID: other, Name: "copy", Mark: mark}, worker.VM{ID: other, Name: "half", Mark: "Creating by tweezers f"}
+	on, off := Policy{AllowCreate: true, AllowVMs: []string{"half"}}, Policy{}
+	if !on.Allowed(created) || on.Allowed(copied) || on.Allowed(half) || off.Allowed(created) {
+		t.Error("the mark decides wrongly")
+	}
+	if off.Check(Create) == nil || on.Check(Create) != nil {
+		t.Error("the permission to create")
+	}
+}
+
+func TestCreateLimits(t *testing.T) {
+	p := Policy{AllowCreate: true, Templates: []Template{{"Win", `C:\secret\win.vhdx`}}}
+	out := p.Permitted()
+	if !out.Create || !slices.Equal(out.Templates, []string{"Win"}) || out.MaxVMs != 4 || out.MaxDiskGB != 64 || out.CreateMaxCPU != 2 || out.CreateMaxMemoryMB != 4096 || out.MaxCPU != 0 || out.MaxMemoryMB != 0 {
+		t.Errorf("defaults: %+v", out)
+	}
+	p.MaxVMs, p.MaxDiskMB, p.MaxCPU, p.MaxMemoryMB = 1, 10<<10, 1, 2048
+	if out = p.Permitted(); out.MaxVMs != 1 || out.MaxDiskGB != 10 || out.CreateMaxCPU != 1 || out.CreateMaxMemoryMB != 2048 {
+		t.Errorf("limits: %+v", out)
+	}
+	if out = (Policy{}).Permitted(); out.Create || out.Templates == nil || out.MaxVMs != 0 || out.CreateMaxCPU != 0 {
+		t.Errorf("zero policy: %+v", out)
+	}
+	if v, err := p.Template("WIN"); err != nil || v.Name != "Win" {
+		t.Errorf("template: %+v, %v", v, err)
+	}
+	if _, err := p.Template("none"); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("unknown template: %v", err)
+	}
+}

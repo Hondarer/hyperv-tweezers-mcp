@@ -11,6 +11,7 @@ For the setup, see the [User Guide](user-guide.md); for the list of options, see
 - [Security model](#security-model)
 - [Choosing permissions](#choosing-permissions)
 - [Choosing folders, switches and limits](#choosing-folders-switches-and-limits)
+- [When creating VMs is permitted](#when-creating-vms-is-permitted)
 - [When used from a shell](#when-used-from-a-shell)
 - [Guest accounts](#guest-accounts)
 - [Approval in the agent](#approval-in-the-agent)
@@ -32,9 +33,9 @@ Table: Safeguards
 | Safeguard | Content |
 | --- | --- |
 | Limited VMs | Only VMs named with `--allow-vm` can be used. Even the names of other VMs are not told |
-| Limited operations | By default the screen can only be viewed. Input, power, checkpoints, running commands, copying files and changing the configuration are permitted one by one |
-| Limited ranges | Folders limit copies and ISO files, virtual switches the network, and upper limits the virtual processors and the memory |
-| Protected checkpoints | Only those that `tweezers` created can be deleted |
+| Limited operations | By default the screen can only be viewed. Input, power, checkpoints, running commands, copying files, changing the configuration and creating VMs are permitted one by one |
+| Limited ranges | Folders limit copies and ISO files, virtual switches the network, and upper limits the virtual processors and the memory. For creating VMs, the templates or ISO files, the number and the size are limited |
+| Protected checkpoints and VMs | Only those that `tweezers` created can be deleted |
 | Handling of secrets | No tool returns the stored accounts. Typed text, scripts and the contents of copied files are not kept in the audit log |
 | Records | With `--audit-log`, operations that change a VM are recorded before they are done |
 
@@ -64,6 +65,7 @@ Table: Purposes and permissions
 | Have something installed from an ISO | `--allow-iso DIR` | Programs in the ISO can run in the VM |
 | Have different sizes tried | `--max-cpu N`, `--max-memory SIZE` | Resources of the host can be used up to the limits |
 | Have the network switched | `--allow-switch NAME` | The VM reaches the network behind that switch |
+| Have things tried in a new VM | `--allow-create` with `--allow-template NAME=PATH` or `--allow-iso DIR` | Disk space and memory of the host are used. The VMs that `tweezers` created can be used and deleted without a question |
 
 - `--allow-power` and `--allow-checkpoint` can [permit some of the actions](reference.md#permitting-some-of-the-actions), written after `=`. Without a value, they permit all.
 - An ID is safer than a name for a VM. Allowing a name also allows another VM that is given the same name. Allowing an ID does not allow another VM that has this ID as its name. `Get-VM | Select-Object Name, Id` shows the IDs.
@@ -82,6 +84,35 @@ Table: Purposes and permissions
 
 An elevated `tweezers` cannot copy files. Join Hyper-V Administrators and use it without elevation.
 
+## When creating VMs is permitted
+
+With `--allow-create`, the agent can work in a new VM without touching the existing ones. It can delete a VM that is no longer needed, with its disks.
+
+> [!WARNING]
+> A server with `--allow-create` can also use and delete VMs that another server or session created. To keep a VM, remove the line `Created by tweezers` from its notes in Hyper-V Manager after it was created. To go on using it, allow it with `--allow-vm`.
+
+- **Decide on the number and the size**: give `--max-vms`, `--max-disk`, `--max-cpu` and `--max-memory` that fit the free resources of the host. Differencing disks grow with use too.
+- **Connect to a network only if it is needed**: without `--allow-switch`, the created VMs are not connected. `vm_exec` and copies need no network in Windows guests, and in Linux guests with a Hyper-V socket.
+- **Use disposable accounts for templates**: all VMs that are created from a template have the same password. Use one that you use nowhere else.
+
+### Managing templates
+
+To create a template, see the [User Guide](user-guide.md#preparing-a-template).
+
+- **Make them read-only**: if a template changes, all VMs with a differencing disk of it break.
+- **Update them in another file**: store an updated template as a file with a new name, and change `--allow-template`. Delete the old file after all VMs that use it are deleted.
+- **Use a folder of their own**: keep templates apart from the folder of the VMs (`--create-dir`). To make a template from the disk of a created VM, copy the disk first.
+
+### Cleaning up what remains
+
+If `tweezers` or the host stops during a creation, an incomplete VM or folder can remain. [tweezers doctor](reference.md#doctor) tells where, as `unfinished VM` and `folder without a VM`.
+
+1. Check that no other server or session is creating a VM.
+2. Delete an `unfinished VM` in Hyper-V Manager.
+3. Check in Hyper-V Manager that no VM uses the folder, and delete the folder. The folder of a VM whose mark was removed from the notes is shown as `folder without a VM` too.
+
+If the result of `vm_delete` has `left`, unexpected files remain in that folder. Look at them before you delete it.
+
 ## When used from a shell
 
 For an agent that cannot register an MCP server, the user [starts a session](cli-without-mcp.md). Choose the permissions in the same way as for an MCP registration.
@@ -99,7 +130,7 @@ For an agent that cannot register an MCP server, the user [starts a session](cli
 > Programs that run as the same user on the host can read the stored accounts. Use accounts that are valid only in the test VM. Do not store domain accounts or passwords that you use elsewhere.
 
 - If the work needs no administrator rights, store the account of a standard user.
-- An account belongs to the ID of the VM. Store it again after recreating the VM.
+- An account belongs to the ID of the VM. Store it again after recreating the VM. For VMs that are created from a template, [store it for the template](reference.md#credential) once instead of for each VM.
 - Look for accounts that are no longer used with `tweezers credential list`, and delete them with `tweezers credential delete`.
 - After changing the password in the guest, run `tweezers credential set` again.
 
@@ -149,6 +180,7 @@ For VMs that matter, set the agent to ask for your approval at least before thes
 - `vm_power`
 - `vm_checkpoint_apply`, `vm_checkpoint_delete`
 - `vm_configure`, `vm_network`, `vm_dvd`
+- `vm_create`, `vm_delete`
 
 `vm_operation_cancel` only stops scripts and copies that were started through the same server or session, so permitting it automatically has little effect.
 
@@ -161,7 +193,7 @@ For an example of the settings of Claude Code, see the [User Guide](user-guide.m
 By default no audit log is kept. Turn it on with `--audit-log FILE`. For the format, see the [Reference](reference.md#audit-log).
 
 - Create the folder first. If you register several servers, use a separate file for each.
-- The log holds the names of VMs, the keys that were pressed, the positions that were used, and the paths of copied files and ISO files. If characters were entered one by one with `vm_key`, they are in it too.
+- The log holds the names of VMs, the keys that were pressed, the positions that were used, and the paths of copied files, ISO files and the created VMs. If characters were entered one by one with `vm_key`, they are in it too.
 - To switch files, end the agent so that `tweezers` stops, and then move the file.
 - If the file can no longer be written, operations that cannot be recorded are not done and return an error. Watch the free space of the disk.
 
@@ -189,8 +221,9 @@ The stored accounts remain after an update.
 ## Removing tweezers
 
 1. Delete the registration in the agent (`claude mcp remove tweezers` for Claude Code).
-2. Delete the accounts that `tweezers credential list` shows with `tweezers credential delete`.
-3. Delete the executables and the audit log.
+2. Delete the VMs that are not needed. The first line in the notes of a VM that `tweezers` created starts with `Created by tweezers`.
+3. Delete the accounts that `tweezers credential list` shows with `tweezers credential delete`.
+4. Delete the executables and the audit log.
 
 Checkpoints that `tweezers` created remain. If you do not need them, delete them in Hyper-V Manager.
 
@@ -199,6 +232,7 @@ Checkpoints that `tweezers` created remain. If you do not need them, delete them
 - `--allow-vm` names only the VMs that are needed.
 - Only the `--allow-*` options that the purpose needs are set.
 - The folders for copies and ISO files hold only files that may go to the VM.
+- With `--allow-create`, the limits for the number and the size fit the free resources of the host.
 - There is a checkpoint or a backup to return to.
 - The stored account is valid only in that VM.
 - `--audit-log` and the approval in the agent are set as needed.
@@ -210,7 +244,7 @@ Table: Verified scope
 | Target | Status | Method and environment |
 | --- | --- | --- |
 | Refusing VMs and operations that are not allowed, and not returning the names of other VMs | Verified | Automated tests |
-| Not deleting checkpoints that `tweezers` did not create | Verified | Automated tests and a real machine (see the [Tool Reference](tools.md#verified-scope)) |
+| Not deleting checkpoints and VMs that `tweezers` did not create | Verified | Automated tests and a real machine (see the [Tool Reference](tools.md#verified-scope)) |
 | Not keeping text, scripts and copied contents in the audit log, and not doing what cannot be recorded | Verified | Automated tests |
 | Refusing files outside the permitted folders and links that lead outside, for copies and ISO files | Verified | Automated tests |
 | Refusing virtual switches that are not permitted, and processors and memory above the limits | Verified | Automated tests |
@@ -218,6 +252,7 @@ Table: Verified scope
 | Sending no password over the network to a server with another key or without a stored one | Verified | Automated tests (SSH server for tests) |
 | Setup of the Hyper-V socket in Linux guests, also after a restart | Verified | Real machine (Windows 11 host, not elevated; Debian 13 and Ubuntu 26.04, generation 2) |
 | Setup with a name other than `sshd.socket` | Unverified | None |
+| Cleaning up what remains when the process or the host stops during a creation | Unverified | What the diagnosis shows is checked by automated tests. A folder without a VM was checked on a real machine too |
 
 ## Limitations
 

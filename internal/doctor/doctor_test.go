@@ -149,3 +149,82 @@ func TestAudit(t *testing.T) {
 		t.Errorf("existing: %s, %v", b, err)
 	}
 }
+
+type createHost struct {
+	vms   []worker.VM
+	host  *worker.Host
+	calls int
+}
+
+func (h *createHost) Call(_ context.Context, r worker.Request) (*worker.Response, error) {
+	h.calls++
+	switch r.Op {
+	case "list":
+		return &worker.Response{VMs: h.vms}, nil
+	case "host":
+		if h.host == nil {
+			return nil, errors.New("private")
+		}
+		return &worker.Response{Host: h.host}, nil
+	}
+	return nil, errors.New("private")
+}
+
+func TestCreateChecks(t *testing.T) {
+	const id = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+	disks := t.TempDir()
+	base := filepath.Join(disks, "tweezers")
+	folder := func(n string) string { return filepath.Join(base, "0000000"+n+"-0000-0000-0000-000000000000") }
+	for _, n := range []string{"1", "2", "3"} {
+		if err := os.MkdirAll(folder(n), 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readOnly, writable := filepath.Join(disks, "a.vhdx"), filepath.Join(disks, "b.vhdx")
+	for path, mode := range map[string]os.FileMode{readOnly: 0o400, writable: 0o600} {
+		if err := os.WriteFile(path, nil, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := &createHost{host: &worker.Host{DiskFolder: disks}, vms: []worker.VM{
+		{ID: "x", Name: "private VM"},
+		{ID: id, Name: "new", Mark: "Created by tweezers " + id + "\nTemplate: Win", Folder: folder("1")},
+		{ID: "y", Name: "half", Mark: "Creating by tweezers f", Folder: folder("2")},
+	}}
+	c := Config{Worker: h, Policy: policy.Policy{AllowCreate: true, AllowExec: true, MaxVMs: 2, Templates: []policy.Template{{Name: "Win", Path: readOnly}, {Name: "w", Path: writable}, {Name: "none", Path: filepath.Join(disks, "none.vhdx")}}},
+		Accounts: func() ([]cred.Credential, error) {
+			return []cred.Credential{{VMID: cred.TemplateID("win"), VMName: "win"}}, nil
+		}}
+	checks := c.Run(t.Context())
+	if strings.Contains(fmt.Sprint(checks), "private") {
+		t.Errorf("leaked name: %v", checks)
+	}
+	want := func(item, status, detail string) {
+		t.Helper()
+		if !slices.ContainsFunc(checks, func(v Check) bool {
+			return v.Item == item && v.Status == status && strings.Contains(v.Detail, detail) && (status == "ok") == (v.Fix == "")
+		}) {
+			t.Errorf("missing %s %s %s in %v", item, status, detail, checks)
+		}
+	}
+	want("--allow-vm", "ok", "created")
+	want(`--allow-template "Win"`, "ok", "read-only")
+	want(`--allow-template "w"`, "warning", "not read-only")
+	want(`--allow-template "none"`, "error", "unavailable")
+	want("--max-vms", "warning", "2 of 2")
+	want(`unfinished VM "half"`, "warning", "00000002-")
+	want("folder without a VM", "warning", "00000003-")
+	want("virtual TPM", "ok", "not prepared")
+	want(`VM "new" (`+id+`) account stored`, "ok", "template")
+	if n := strings.Count(fmt.Sprint(checks), "folder without a VM"); n != 1 {
+		t.Errorf("%d folders without a VM", n)
+	}
+	h.host = nil
+	checks = c.Run(t.Context())
+	want("host settings", "error", "cannot read")
+	c.Policy = policy.Policy{AllowVMs: []string{"none"}}
+	h.calls = 0
+	if checks = c.Run(t.Context()); h.calls != 1 || strings.Contains(fmt.Sprint(checks), "create") {
+		t.Errorf("checks without --allow-create: %v", checks)
+	}
+}

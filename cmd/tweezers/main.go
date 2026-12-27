@@ -104,7 +104,7 @@ func parse(args []string) (options, *flag.FlagSet, error) {
 	fs.SetOutput(io.Discard) // run prints errors and the help
 	fs.BoolVar(&o.mcp, "mcp", false, "serve MCP over standard input and output")
 	o.addTo(fs)
-	err := fs.Parse(args)
+	err := o.read(fs, args)
 	switch {
 	case err != nil:
 	case len(args) == 0:
@@ -117,6 +117,18 @@ func parse(args []string) (options, *flag.FlagSet, error) {
 		err = errors.New("--mcp is required to serve MCP")
 	}
 	return o, fs, err
+}
+
+// read parses args and checks the options that depend on each other.
+func (o *options) read(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	p := &o.policy
+	if !p.AllowCreate && (len(p.Templates) != 0 || p.MaxVMs != 0 || p.MaxDiskMB != 0 || p.CreateDir != "") {
+		return errors.New("--allow-template, --max-vms, --max-disk and --create-dir need --allow-create")
+	}
+	return nil
 }
 
 // addTo adds the options that set what the tools may do. The server, register and session start take them.
@@ -147,15 +159,8 @@ func (o *options) addTo(fs *flag.FlagSet) {
 	folder("allow-copy-from", "allow receiving files of the VMs into this `folder` with the same accounts (repeatable)", &o.policy.CopyFrom)
 	fs.Func("copy-limit", "largest file that can be copied, as a `size` such as 500MB or 4GB (default 1GB)", size(&o.policy.CopyLimitMB))
 	folder("allow-iso", "allow inserting and ejecting the ISO files of this `folder` (repeatable)", &o.policy.ISO)
-	fs.Func("max-cpu", "allow changing the number of processors of the VMs up to this `number`", func(s string) error {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 {
-			return errors.New("use a number of 1 or more")
-		}
-		o.policy.MaxCPU = n
-		return nil
-	})
-	fs.Func("max-memory", "allow changing the memory of the VMs up to this `size`, such as 8GB", size(&o.policy.MaxMemoryMB))
+	fs.Func("max-cpu", "allow changing the number of processors of the VMs up to this `number`; also the limit for new VMs (without it 2)", count(&o.policy.MaxCPU))
+	fs.Func("max-memory", "allow changing the memory of the VMs up to this `size`, such as 8GB; also the limit for new VMs (without it 4GB)", size(&o.policy.MaxMemoryMB))
 	fs.Func("allow-switch", "allow connecting the VMs to the virtual switch with this `name or ID` and disconnecting them from it (repeatable)", func(s string) error {
 		if s == "" {
 			return errors.New("the name is empty")
@@ -163,9 +168,53 @@ func (o *options) addTo(fs *flag.FlagSet) {
 		o.policy.Switches = append(o.policy.Switches, s)
 		return nil
 	})
+	fs.BoolVar(&o.policy.AllowCreate, "allow-create", false, "allow creating VMs from the templates of --allow-template and the ISO files of --allow-iso, and using and deleting all VMs that tweezers created")
+	fs.Func("allow-template", "allow creating VMs from a virtual disk, given as `NAME=PATH` of a .vhdx file (repeatable)", func(s string) error {
+		name, path, _ := strings.Cut(s, "=")
+		switch {
+		case !policy.IsTemplateName(name):
+			return errors.New("use NAME=PATH with a name of up to 64 letters, digits, dots, hyphens and underscores")
+		case !policy.IsLocalPath(path) || strings.Contains(path[2:], ":") || !strings.EqualFold(filepath.Ext(path), ".vhdx"):
+			return errors.New(`the template must be the absolute path of a .vhdx file that starts with a drive, such as C:\templates\win11.vhdx`)
+		}
+		if _, err := o.policy.Template(name); err == nil {
+			return errors.New("this name is used twice")
+		}
+		o.policy.Templates = append(o.policy.Templates, policy.Template{Name: name, Path: filepath.Clean(path)})
+		return nil
+	})
+	fs.Func("max-vms", "how many VMs created by tweezers the host may have, as a `number` (default 4)", count(&o.policy.MaxVMs))
+	fs.Func("max-disk", "largest disk of a VM that is created from an ISO file, as a `size` in GB (default 64GB)", func(s string) error {
+		if err := size(&o.policy.MaxDiskMB)(s); err != nil {
+			return err
+		}
+		if o.policy.MaxDiskMB < 1024 {
+			return errors.New("use at least 1GB")
+		}
+		return nil
+	})
+	fs.Func("create-dir", "`folder` for the VMs that tweezers creates (default: tweezers in the folder of Hyper-V for virtual disks)", func(s string) error {
+		if !policy.IsLocalPath(s) {
+			return errors.New(`the folder must be an absolute path that starts with a drive, such as C:\work`)
+		}
+		o.policy.CreateDir = filepath.Clean(s)
+		return nil
+	})
 	fs.BoolVar(&o.hide, "hide-disabled-tools", false, "leave the tools that are not allowed out of the list of tools; without this their errors tell which option allows them")
 	fs.StringVar(&o.auditLog, "audit-log", "", "append a record of each tool call to this `file` (typed text and scripts are not recorded)")
 	fs.StringVar(&o.worker, "worker", "", "`path` of tweezers-worker.exe (default: next to tweezers.exe)")
+}
+
+// count returns the function that reads a number of 1 or more into n.
+func count(n *int) func(string) error {
+	return func(s string) error {
+		v, err := strconv.Atoi(s)
+		if err != nil || v < 1 {
+			return errors.New("use a number of 1 or more")
+		}
+		*n = v
+		return nil
+	}
 }
 
 var sizeForm = regexp.MustCompile(`^([1-9][0-9]{0,6})(MB|GB)$`)
@@ -293,6 +342,16 @@ func newServer(o options) (*mcp.Server, func(), error) {
 			return nil, nil, fmt.Errorf("%s is not a folder", folder)
 		}
 	}
+	if dir := o.policy.CreateDir; dir != "" {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return nil, nil, errors.New("the folder of --create-dir was not found")
+		}
+	}
+	for _, t := range o.policy.Templates {
+		if info, err := os.Stat(t.Path); err != nil || !info.Mode().IsRegular() {
+			return nil, nil, fmt.Errorf("the file of the template %s was not found", t.Name)
+		}
+	}
 	var logger *audit.Logger
 	if o.auditLog != "" {
 		if logger, err = audit.Open(o.auditLog); err != nil {
@@ -303,7 +362,7 @@ func newServer(o options) (*mcp.Server, func(), error) {
 	manage := worker.NewClient(path) // started with the first power or checkpoint operation
 	guests := &guest.Guests{Worker: client, Account: guestAccount}
 	server := tools.NewServer(tools.Deps{Worker: client, Manage: manage, Policy: o.policy, Audit: logger, HideDisabled: o.hide,
-		Exec: guests.Exec, Copy: guests.Copy, Ready: guests.Ready, Elevated: elevatedForCopy(), Accounts: cred.List})
+		Exec: guests.Exec, Copy: guests.Copy, Ready: guests.Ready, Elevated: elevatedForCopy(), Accounts: cred.List, RemoveAccount: removeAccount})
 	return server, func() {
 		manage.Close()
 		client.Close()
@@ -338,9 +397,21 @@ func elevatedForCopy() bool {
 	return err != nil || size != 4 || elevation != [4]byte{}
 }
 
-func guestAccount(vm worker.VM) (cred.Credential, error) {
-	c, err := cred.Get(vm.ID)
+// removeAccount deletes the account of a VM that is gone, and reports whether there was one.
+func removeAccount(vmID string) (bool, error) {
+	err := cred.Delete(vmID)
 	if errors.Is(err, cred.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func guestAccount(vm worker.VM) (cred.Credential, error) {
+	c, err := cred.For(vm.ID, vm.Template())
+	if errors.Is(err, cred.ErrNotFound) {
+		if vm.Template() != "" {
+			return c, errors.New("no account is stored for this VM or its template; the user can store one with: tweezers credential set --template NAME")
+		}
 		return c, errors.New("no account is stored for this VM; the user can store one with: tweezers credential set VM")
 	}
 	if err != nil {

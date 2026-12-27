@@ -213,8 +213,9 @@ internal sealed partial class HyperV
         return found;
     }
 
+    // The type can be missing right after a VM was created.
     private static bool IsCheckpoint(ManagementBaseObject settings) =>
-        ((string)settings["VirtualSystemType"]).StartsWith("Microsoft:Hyper-V:Snapshot:", StringComparison.Ordinal);
+        settings["VirtualSystemType"] is string type && type.StartsWith("Microsoft:Hyper-V:Snapshot:", StringComparison.Ordinal);
 
     /// <summary>Reads the GUID from an InstanceID ("Microsoft:GUID") or from a path that ends with one.</summary>
     internal static string? CheckpointId(string? instance)

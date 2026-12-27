@@ -14,6 +14,8 @@ If no account is stored, ask the user to run this on the host. Do not ask for th
 tweezers credential set VM
 ```
 
+A VM that `vm_create` made from a template uses the account of the template, if none is stored for the VM itself: `tweezers credential set --template NAME`.
+
 If you do not know what the guest runs, look at `kernel` in `reported_by_guest` of `vm_info`: `windows`, `linux` or `other`. Other systems can be used only with the screen, keyboard and mouse.
 
 ## How a script runs

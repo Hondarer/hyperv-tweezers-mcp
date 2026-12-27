@@ -15,6 +15,7 @@ import (
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/cred"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/policy"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/version"
+	"github.com/hondarer/hyperv-tweezers-mcp/internal/vmfolder"
 	"github.com/hondarer/hyperv-tweezers-mcp/internal/worker"
 )
 
@@ -81,12 +82,22 @@ func (c Config) Run(ctx context.Context) []Check {
 			r.add("Hyper-V", "ok", "connected", "")
 		}
 	}
-	if len(c.Policy.AllowVMs) == 0 {
+	if len(c.Policy.AllowVMs) == 0 && !c.Policy.AllowCreate {
 		r.add("--allow-vm", "warning", "no VM allowed", "Use --allow-vm to select a VM.")
 	} else if err != nil {
 		r.add("--allow-vm", "warning", "VM checks skipped because the VM list is unavailable", "Restore access to Hyper-V.")
 	} else {
+		if len(c.Policy.AllowVMs) == 0 {
+			r.add("--allow-vm", "ok", "only VMs that tweezers created are allowed", "")
+		}
 		c.vms(ctx, &r, list.VMs)
+	}
+	if c.Policy.AllowCreate {
+		var vms []worker.VM
+		if err == nil {
+			vms = list.VMs
+		}
+		c.create(ctx, &r, vms, err == nil)
 	}
 	if len(c.Policy.Switches) > 0 {
 		if started {
@@ -153,6 +164,8 @@ func (c Config) vms(ctx context.Context, r *report, vms []worker.VM) {
 			r.add(item, "error", "unknown", "Check access to Windows Credential Manager.")
 		case slices.ContainsFunc(accounts, func(a cred.Credential) bool { return strings.EqualFold(vm.ID, a.VMID) }):
 			r.add(item, "ok", "yes", "")
+		case vm.Template() != "" && slices.ContainsFunc(accounts, func(a cred.Credential) bool { return a.VMID == cred.TemplateID(vm.Template()) }):
+			r.add(item, "ok", "yes, that of its template", "")
 		case c.Policy.AllowExec || len(c.Policy.CopyTo)+len(c.Policy.CopyFrom) > 0:
 			r.add(item, "error", "no", "Use tweezers credential set VM for guest operations.")
 		default:
@@ -164,6 +177,72 @@ func (c Config) vms(ctx context.Context, r *report, vms []worker.VM) {
 			} else {
 				r.add(name+"SSH server key stored", "ok", "yes", "")
 			}
+		}
+	}
+}
+
+// create checks what vm_create needs and looks for what it left behind. known tells that vms is the list of the host.
+func (c Config) create(ctx context.Context, r *report, vms []worker.VM, known bool) {
+	const item = "--allow-create"
+	if windows.GetCurrentProcessToken().IsElevated() {
+		r.add(item, "error", "creating and deleting VMs is disabled when elevated", "Join Hyper-V Administrators and run without elevation.")
+	} else {
+		r.add(item, "ok", "allowed", "")
+	}
+	for _, t := range c.Policy.Templates {
+		item := fmt.Sprintf("--allow-template %q", t.Name)
+		switch info, err := os.Stat(t.Path); {
+		case err != nil || !info.Mode().IsRegular():
+			r.add(item, "error", fmt.Sprintf("file unavailable: %q", t.Path), "Choose an existing .vhdx file you can access.")
+		case !vmfolder.ReadOnly(info):
+			r.add(item, "warning", "not read-only, so that only disk_mode full works", "Set the read-only attribute of the file. A change of it breaks the VMs that use it.")
+		default:
+			r.add(item, "ok", "found, read-only", "")
+		}
+	}
+	if !known {
+		r.add(item+" VMs", "warning", "skipped because the VM list is unavailable", "Restore access to Hyper-V.")
+		return
+	}
+	n, limit := 0, c.Policy.Permitted().MaxVMs
+	var used []string
+	for _, vm := range vms {
+		if !vm.Created() && !vm.Unfinished() {
+			continue
+		}
+		n++
+		used = append(used, filepath.Base(vm.Folder))
+		if vm.Unfinished() {
+			r.add(fmt.Sprintf("unfinished VM %q", vm.Name), "warning", fmt.Sprintf("in %q", vm.Folder), "If no VM is being created now, delete it in Hyper-V Manager, and then its folder.")
+		}
+	}
+	if n >= limit {
+		r.add("--max-vms", "warning", fmt.Sprintf("%d of %d VMs exist", n, limit), "Delete a VM with vm_delete or raise --max-vms.")
+	} else {
+		r.add("--max-vms", "ok", fmt.Sprintf("%d of %d VMs exist", n, limit), "")
+	}
+	res, err := c.Worker.Call(ctx, worker.Request{Op: "host"})
+	if err != nil || res.Host == nil {
+		r.add("host settings", "error", "cannot read the settings of Hyper-V", "Check the Hyper-V service.")
+		return
+	}
+	if res.Host.TPM {
+		r.add("virtual TPM", "ok", "prepared", "")
+	} else {
+		r.add("virtual TPM", "ok", "not prepared; for tpm in vm_create, turn on the TPM of any generation 2 VM once in Hyper-V Manager", "")
+	}
+	base, err := vmfolder.Base(c.Policy.CreateDir, res.Host.DiskFolder)
+	if err != nil {
+		r.add("--create-dir", "error", "Hyper-V has no folder for virtual disks", "Choose a folder with --create-dir.")
+		return
+	}
+	if c.Policy.CreateDir != "" {
+		r.folders("--create-dir", []string{base})
+	}
+	for _, folder := range vmfolder.Folders(base) {
+		if !slices.ContainsFunc(used, func(u string) bool { return strings.EqualFold(u, filepath.Base(folder)) }) {
+			// A user can remove the mark from the notes of a VM, and its files are still in use then.
+			r.add("folder without a VM", "warning", fmt.Sprintf("%q", folder), "If no VM is being created now and no VM in Hyper-V Manager has its files there, delete the folder.")
 		}
 	}
 }

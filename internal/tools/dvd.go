@@ -138,21 +138,30 @@ func (d Deps) openISO(path string) (*os.File, string, error) {
 	if !allowed {
 		return nil, "", errISO
 	}
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
+	f, resolved, err := openLocked(path)
+	if err != nil || !d.allowedISO(resolved) {
+		f.Close()
 		return nil, "", errISO
 	}
-	// Deny write and delete sharing so the ISO cannot be replaced during insertion.
+	return f, resolved, nil
+}
+
+// openLocked opens a file so that nobody can write, replace or delete it until it is closed. It also returns the path
+// behind all links. The file is nil after an error.
+func openLocked(path string) (*os.File, string, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, "", err
+	}
 	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
 	if err != nil {
-		return nil, "", errISO
+		return nil, "", err
 	}
 	f := os.NewFile(uintptr(h), path)
 	resolved := finalPath(f)
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || !d.allowedISO(resolved) {
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() || !policy.IsLocalPath(resolved) {
 		f.Close()
-		return nil, "", errISO
+		return nil, "", errors.New("this is not a file on a drive of the host")
 	}
 	return f, resolved, nil
 }

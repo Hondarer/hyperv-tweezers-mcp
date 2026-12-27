@@ -22,12 +22,12 @@ import (
 var helpFS embed.FS
 
 // helpTopics lists the topics in display order. Each one is a file in help/ and an MCP resource.
-var helpTopics = []string{"overview", "input", "power", "exec", "files", "linux", "wait", "configure", "policy", "limits", "shell"}
+var helpTopics = []string{"overview", "input", "power", "exec", "files", "linux", "wait", "configure", "create", "policy", "limits", "shell"}
 
 const helpResourcePrefix = "tweezers://help/"
 
 type helpIn struct {
-	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, files, linux, wait, configure, policy, limits or shell"`
+	Topic string `json:"topic,omitempty" jsonschema:"overview (default), input, power, exec, files, linux, wait, configure, create, policy, limits or shell"`
 }
 
 func (d Deps) addHelp(s *server) {
@@ -100,6 +100,7 @@ func (d Deps) settings() string {
 		{"copy-from", len(p.CopyFrom) != 0, nil, nil},
 		{"iso", len(p.ISO) != 0, nil, nil},
 		{"switch", len(p.Switches) != 0, nil, nil},
+		{"create", p.Create, nil, nil},
 	} {
 		state := "not permitted"
 		if o.all || len(o.known) != 0 && len(o.permitted) == len(o.known) {
@@ -118,6 +119,9 @@ func (d Deps) settings() string {
 	}
 	most("`--max-cpu`", p.MaxCPU, " processors")
 	most("`--max-memory`", p.MaxMemoryMB, " MB")
+	if p.Create {
+		row("New VMs", "up to %d VMs at a time, each with up to %d processors and %d MB; disks from an ISO file up to %d GB", p.MaxVMs, p.CreateMaxCPU, p.CreateMaxMemoryMB, p.MaxDiskGB)
+	}
 	if len(p.CopyTo)+len(p.CopyFrom) != 0 {
 		row("Copied file", "up to %d MB", p.CopyLimitMB)
 	}
@@ -132,7 +136,7 @@ func (d Deps) settings() string {
 	row("Results for `vm_operation_status`", "kept for %d minutes, the newest %d", int(keepResults.Minutes()), maxResults)
 	row("Operations that go on at the same time", "%d", maxUnfinished)
 	row("Operation on power, checkpoints or settings", "up to %d seconds", manageTimeoutMs/1000)
-	row("Name of a checkpoint", "%d characters", maxName)
+	row("Name of a checkpoint or a new VM", "%d characters", maxName)
 	row("Script of `vm_exec`", "%d bytes", maxScript)
 	row("Time limit of `vm_exec`", "%d seconds by default, up to %d", defaultExecSeconds, maxExecSeconds)
 	row("Output of `vm_exec`", "%d characters each for `stdout` and `stderr`", guest.MaxOutput)

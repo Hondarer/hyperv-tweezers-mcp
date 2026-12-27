@@ -16,6 +16,7 @@ For startup options, subcommands, the behavior of the MCP server and the audit l
 - [Power](#power)
 - [Checkpoints](#checkpoints)
 - [Changing the configuration](#changing-the-configuration)
+- [Creating and deleting VMs](#creating-and-deleting-vms)
 - [Running commands in the guest](#running-commands-in-the-guest)
 - [Copying files](#copying-files)
 - [Following and stopping long operations](#following-and-stopping-long-operations)
@@ -27,7 +28,7 @@ For startup options, subcommands, the behavior of the MCP server and the audit l
 
 ### Naming a VM
 
-`vm` takes the name or the ID of a VM that `--allow-vm` allows. Case does not matter.  
+`vm` takes the name or the ID of a VM that `--allow-vm` allows. Case does not matter. With `--allow-create`, it also takes [VMs that tweezers created](#mark-of-the-created-vms).  
 A value in the form of a GUID, 36 characters with hyphens, is compared only with IDs. If the name of a VM has that form, use the ID of the VM.
 
 In Hyper-V, several VMs can have the same name. If several allowed VMs share the name, the call is an error; use the ID that `vm_list` returns.  
@@ -41,7 +42,7 @@ Table: Form of the results
 
 | Form | Tools |
 | --- | --- |
-| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_info`, `vm_wait`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_exec`, `vm_copy_to`, `vm_copy_from`, `vm_operation_status`, `vm_operation_cancel`, `tweezers_doctor` |
+| JSON, both in `structuredContent` and as text in `content` | `vm_list`, `vm_info`, `vm_wait`, `vm_checkpoint_list`, `vm_checkpoint_create`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_create`, `vm_delete`, `vm_exec`, `vm_copy_to`, `vm_copy_from`, `vm_operation_status`, `vm_operation_cancel`, `tweezers_doctor` |
 | JSON in `structuredContent`, and a text that states the result | `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete` |
 | Screen: a text with the size, a text with JSON and a PNG image, in this order in `content` | `vm_screenshot`, `vm_type`, `vm_key`, `vm_mouse` |
 | Markdown text | `tweezers_help` |
@@ -80,6 +81,7 @@ The following tools answer within 50 seconds after the call.
 
 - `vm_power`, `vm_checkpoint_create`, `vm_checkpoint_apply`, `vm_checkpoint_delete`
 - `vm_dvd`, `vm_configure`, `vm_network`
+- `vm_create`, `vm_delete`
 - `vm_exec`, `vm_copy_to`, `vm_copy_from`
 
 This way, agents that wait only for a limited time get an answer too. The time that a call waits for its turn is part of the 50 seconds. If the operation is not finished by then, it goes on and the answer is its number.
@@ -123,7 +125,7 @@ CodeBlock: Example of a result with a number
 
 - Get the result with [vm_operation_status](#vm_operation_status). Calling the first tool again does the operation twice.
 - After its number was returned, an operation goes on even if the call or the connection ends. When `tweezers` or the session ends, the numbers and results are lost and a running `vm_exec` or copy is stopped. Hyper-V completes its operations.
-- If the call is canceled before the number was returned, `vm_exec` and copies are stopped. Operations on power, checkpoints and the configuration are completed if Hyper-V was already asked for them.
+- If the call is canceled before the number was returned, `vm_exec` and copies are stopped. Operations on power, checkpoints and the configuration, and creating and deleting VMs, are completed if Hyper-V was already asked for them.
 - Up to 20 operations whose number was returned can be unfinished. Further long operations are refused until one of them is finished.
 
 #### Progress notifications
@@ -148,7 +150,7 @@ The tools that return the screen put the number of the image in `image` of the J
 
 `vm_type`, `vm_key` and `vm_mouse` send one input at a time to a VM. The next one waits until the one before it has returned its screen, so the returned screen does not show the input of another call. Inputs from other `tweezers` processes of the same user wait too.
 
-`vm_screenshot`, `vm_exec`, copies, and operations on power, checkpoints and the configuration do not wait for them.
+`vm_screenshot`, `vm_exec`, copies, operations on power, checkpoints and the configuration, and creating and deleting VMs do not wait for them.
 
 ### Tool annotations
 
@@ -159,9 +161,9 @@ Table: Tool annotations
 | Annotation | Tools |
 | --- | --- |
 | `readOnlyHint: true` | `tweezers_help`, `tweezers_doctor`, `vm_list`, `vm_info`, `vm_wait`, `vm_screenshot`, `vm_checkpoint_list`, `vm_operation_status` |
-| `destructiveHint: false` | `vm_checkpoint_create` |
-| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_exec`, `vm_copy_to`, `vm_copy_from`, `vm_operation_cancel` |
-| `openWorldHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_exec`, `vm_network`. What they do in the guest can reach other machines and services |
+| `destructiveHint: false` | `vm_checkpoint_create`, `vm_create` |
+| `destructiveHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_power`, `vm_checkpoint_apply`, `vm_checkpoint_delete`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_delete`, `vm_exec`, `vm_copy_to`, `vm_copy_from`, `vm_operation_cancel` |
+| `openWorldHint: true` | `vm_type`, `vm_key`, `vm_mouse`, `vm_exec`, `vm_network`, `vm_create`. What they do in the guest can reach other machines and services |
 
 ## Tool list
 
@@ -187,6 +189,8 @@ Table: Tool list
 | `vm_dvd` | Insert and eject ISO files | `--allow-iso` |
 | `vm_configure` | Change the number of virtual processors and the memory | `--max-cpu`, `--max-memory` |
 | `vm_network` | Change the connection of a network adapter | `--allow-switch` |
+| `vm_create` | Create a VM from a template or an ISO file | `--allow-create` |
+| `vm_delete` | Delete a VM that `tweezers` created, with its disks | `--allow-create` |
 | `vm_exec` | Run a script in the guest (PowerShell in Windows, bash or sh in Linux) | `--allow-exec` |
 | `vm_copy_to` | Copy a file from the host to the guest | `--allow-copy-to` |
 | `vm_copy_from` | Copy a file from the guest to the host | `--allow-copy-from` |
@@ -220,6 +224,7 @@ Table: Topics
 | `linux` | What differs for commands and copies in Linux guests (SSH, `sudo`, paths, errors) |
 | `wait` | State of a VM, waiting for a state or a change of the screen, diagnosis |
 | `configure` | ISO files, virtual processors, memory and network |
+| `create` | Creating VMs from templates and ISO files, and deleting them |
 | `policy` | What is permitted, and what to do when a call is refused |
 | `limits` | Limits, and what is not possible |
 | `shell` | `tweezers call`, for agents that cannot use MCP |
@@ -236,7 +241,7 @@ Table: Result of vm_list
 
 | Field | Description |
 | --- | --- |
-| `vms` | Array of VMs, each with `id`, `name` and `state` |
+| `vms` | Array of VMs, each with `id`, `name` and `state`. For a VM that `tweezers` created, also `created` (`true`), and `template` (the name of the template) if it was created from one |
 | `hidden` | Number of VMs on the host that are not allowed |
 | `permitted` | What is permitted besides reading the screen, as in the table below |
 
@@ -250,6 +255,13 @@ Table: Content of permitted
 | `copy_limit_mb` | Largest file that can be copied, in MB |
 | `max_cpu`, `max_memory_mb` | Upper limits for the number of virtual processors and the memory in MB. 0 if changing them is not permitted |
 | `switches` | Array of the permitted virtual switches |
+| `create` | Whether `vm_create` and `vm_delete` are permitted |
+| `templates` | Array of the names of the templates for `vm_create`. The paths of the files are not returned |
+| `max_vms` | Largest number of created VMs on the host |
+| `max_disk_gb` | Largest disk of a VM that is created from an ISO file, in GB |
+| `create_max_cpu`, `create_max_memory_mb` | Upper limits of `vm_create` for the number of virtual processors and the memory in MB |
+
+If `create` is `false`, the limits for creating VMs are 0.
 
 `state` is `running`, `off`, `saved`, `paused`, `starting` or `stopping`. Any other state is shown as `other (number)`.
 
@@ -260,7 +272,8 @@ Table: Content of permitted
   "permitted": {
     "input": true, "exec": false, "power": ["start", "shutdown"], "checkpoint": [],
     "copy_to": ["C:\\work\\to-vm"], "copy_from": [], "copy_limit_mb": 1024,
-    "iso": [], "max_cpu": 0, "max_memory_mb": 0, "switches": []
+    "iso": [], "max_cpu": 0, "max_memory_mb": 0, "switches": [],
+    "create": false, "templates": [], "max_vms": 0, "max_disk_gb": 0, "create_max_cpu": 0, "create_max_memory_mb": 0
   }
 }
 ```
@@ -544,7 +557,7 @@ Only checkpoints that `tweezers` created (`own` is `true`) can be deleted. Hyper
 
 ## Changing the configuration
 
-These tools change the configuration of a VM. They run as [long operations](#long-operations) and wait for up to 300 seconds. They cannot be stopped once they have started.
+These tools change the configuration of an existing VM. They run as [long operations](#long-operations) and wait for up to 300 seconds. They cannot be stopped once they have started.
 
 ### vm_dvd
 
@@ -612,6 +625,95 @@ Table: Arguments of vm_network
 - Both the new switch and the one that the adapter is connected to must be permitted with [--allow-switch](reference.md#options). An adapter cannot be disconnected from a switch that is not permitted either.
 - `before` and `after` in the result hold the names of the switches. They are left out while the adapter is disconnected.
 - Other settings of the adapter, such as the VLAN, stay as they are.
+
+## Creating and deleting VMs
+
+These tools create a VM, and delete it when it is no longer needed. They need [--allow-create](reference.md#permitting-the-creation-of-vms), and an elevated `tweezers` cannot use them. Both run as [long operations](#long-operations) and cannot be stopped once they have started.
+
+### Mark of the created VMs
+
+`vm_create` writes the following lines to the notes of the VM that it created.
+
+```text
+Created by tweezers 01234567-89ab-cdef-0123-456789abcdef
+Folder: fedcba98-7654-3210-fedc-ba9876543210
+Template: win11-clean
+```
+
+CodeBlock: Example of the notes of a created VM
+
+Only if the ID in the first line is the ID of the VM is it taken as a VM that `tweezers` created. VMs that got another ID by copying or importing are not included. `Folder` is the name of the folder of the VM, and `Template` the name of the template it was created from.
+
+With `--allow-create`, VMs with this mark can be used in the same way as VMs that `--allow-vm` allows. This includes VMs that other servers and sessions created. Input, power, `vm_exec` and the others need their own permissions. Without `--allow-create`, the mark has no effect on what is permitted.
+
+The mark of a VM that is still being created starts with `Creating by tweezers`. A VM with this mark can be neither used nor deleted.
+
+### vm_create
+
+Creates a new VM from a template or an ISO file. The created VM is off. Start it with `start` of [vm_power](#vm_power).
+
+Table: Arguments of vm_create
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | text | ○ | Name of the new VM, up to 100 characters. The name of another VM on the host and a name in the form of an ID are refused |
+| `template` | text | | Name of a template, one of `templates` in `permitted` |
+| `iso` | text | | Absolute path of an ISO file in a folder that [--allow-iso](reference.md#options) permits |
+| `disk_mode` | text | | Only with a template. `differencing` (differencing disk, the default) or `full` (full copy) |
+| `disk_gb` | integer | | Only with an ISO file. Size of the empty disk in GB. The default is 64 |
+| `generation` | integer | | Generation, 1 or 2 (default). It must fit the operating system of the template |
+| `secure_boot` | text | | Certificates for Secure Boot: `windows` (default), `linux` or `off`. Generation 1 takes only `off` |
+| `tpm` | boolean | | Add a virtual TPM. Only for generation 2. The setup of Windows 11 needs it. The default is `false` |
+| `cpu` | integer | | Number of virtual processors. The default is 2 |
+| `memory_mb` | integer | | Size of the fixed memory in MB, a multiple of 2. The default is 4096 |
+| `switch` | text | | Name or ID of a virtual switch that [--allow-switch](reference.md#options) permits. Without it, the VM is not connected |
+
+- Give either `template` or `iso`, not both.
+- If a limit is below the default of `disk_gb`, `cpu` or `memory_mb`, the default is the limit. A value above the limit is an error.
+- The VM starts from the disk, and then from the ISO file. An empty disk cannot start, so the VM first starts from the ISO file, and from the disk after the operating system is installed.
+- Automatic checkpoints are turned off. The other settings are the defaults of Hyper-V.
+- If it fails, the incomplete VM and its files are deleted. If they cannot be deleted, the error tells where they remain.
+
+The result has `id`, `name`, `template`, `generation`, `cpu`, `memory_mb`, `disk_mode`, `disk_gb`, `tpm` and `switch`. Those that do not apply are left out.
+
+```json
+{
+  "state": "done",
+  "id": "01234567-89ab-cdef-0123-456789abcdef", "name": "build-1", "template": "win11-clean",
+  "generation": 2, "cpu": 2, "memory_mb": 4096, "disk_mode": "differencing", "tpm": true
+}
+```
+
+CodeBlock: Example of a result of vm_create
+
+#### Disk of a template
+
+Table: Values of disk_mode
+
+| Value | What is created | Condition |
+| --- | --- | --- |
+| `differencing` | A disk that holds only the changes from the template. It is created at once and takes little space | The file of the template is read-only. The template is not changed or moved while a VM uses it |
+| `full` | A full copy that is independent of the template | The free space is at least the size of the file of the template |
+
+If the template changes, its differencing disks break. Hyper-V does not always notice the change, so no differencing disk is created for a template that is not read-only. A template that is a differencing disk itself is refused in both ways.
+
+### vm_delete
+
+Deletes a VM that `tweezers` created, with its disks and checkpoints. This cannot be undone. The only argument is `vm`.
+
+- A VM that is running, paused or saved is turned off without a question and deleted. `--allow-power` is not needed.
+- A VM without the [mark](#mark-of-the-created-vms) cannot be deleted, even if `--allow-vm` allows it.
+- If the VM was moved out of its folder, or if the folder holds a read-only file or a template, the call is refused and nothing is deleted.
+- Only virtual disks and files of Hyper-V in the folder of the VM are deleted. Templates, ISO files and disks outside the folder are not.
+- The account stored for the VM is deleted too. The account of the template stays.
+
+Table: Result of vm_delete
+
+| Field | Description |
+| --- | --- |
+| `message` | That the VM was deleted |
+| `account_removed` | Whether an account stored for the VM was deleted. `false` if there was none |
+| `left` | Path of the folder, if unexpected files remain in it. Left out if nothing remains |
 
 ## Running commands in the guest
 
@@ -749,7 +851,7 @@ Stops a script of `vm_exec` or a copy of a file. The only argument is `operation
 - The output of a stopped script is lost. Programs that it started may still run.
 - After a copy was stopped, the file at the destination is as it was before.
 - `vm_operation_status` returns an error for a stopped operation, which says that it was stopped.
-- Operations on power, checkpoints and the configuration, and finished operations, cannot be stopped. The call is an error.
+- Operations on power, checkpoints and the configuration, creating and deleting VMs, and finished operations cannot be stopped. The call is an error.
 
 ## Diagnosis
 
@@ -817,8 +919,16 @@ Table: Verified scope
 | Copying files in both directions in Linux guests: a file of 20 MiB, a name with spaces, quotation marks and Japanese characters, refusing to replace, a place that cannot be written | Verified | Same environment. With a password, over a Hyper-V socket and over the network |
 | `exec` of `vm_wait` in Linux guests: after a restart that changes the IP address, and when the sign-in is refused | Verified | Same environment |
 | `vm_exec` and copies in Linux of the Red Hat family, Ubuntu 24.04 and earlier, Linux without systemd, and with virtual switches other than Default Switch | Unverified | None |
+| Creating a Linux VM from a template, `vm_exec` and deleting it: differencing disk and full copy | Verified | Automated tests and a real machine (Windows 11 host, not elevated; Debian 13, generation 2, `secure_boot` `linux`, Default Switch). The account of the template was used over the Hyper-V socket |
+| Creating a Windows VM from a template, `vm_exec` and deleting it: differencing disk, with a virtual TPM | Verified | Same host. Windows 11 Pro generalized with `sysprep`, generation 2, `secure_boot` `windows`, Default Switch |
+| Creating a Windows VM with a full copy | Unverified | Checked with a Linux VM |
+| Creating a VM from an ISO file and installing the operating system | Verified | Same host. Debian 13 (generation 2, `secure_boot` `linux`) and Windows 11 Pro (generation 2, with a virtual TPM). For generation 1, only starting from the ISO file of Debian 13 |
+| `vm_delete`: a running VM, a VM with a checkpoint, `left` when there is an unexpected file, and refusing a VM without the mark or with a read-only file | Verified | Automated tests and a real machine (same host). After the deletion, no folder remained and the template was unchanged |
+| Refusing a differencing disk of a template that is not read-only and a template that is a differencing disk, and the limit of the number of VMs | Verified | Same as above |
+| Cleaning up when a creation fails halfway | Verified | Automated tests. A failure halfway on a real machine was not tried |
+| Refusing the creation on a host that is not prepared for virtual TPMs | Unverified | None |
 | `tweezers_doctor` | Verified | Automated tests. The command that checks the same was run on a real machine |
-| Refusing copies in an elevated process | Verified | Automated tests |
+| Refusing copies, and creating and deleting VMs, in an elevated process | Verified | Automated tests |
 | `vm_info`, `vm_dvd` and `vm_network` with a VM of generation 1 | Unverified | None |
 | `vm_info` and `vm_network` with a VM that has physical disks or several network adapters | Unverified | None |
 
@@ -841,11 +951,13 @@ Table: Verified scope
 - With `vm_exec` in Windows guests, programs that write UTF-8 to a console with another code page can return garbled text.
 - `vm_exec` runs calls in turn only for the `tweezers` processes of the same user. When another program or user connects to the same Windows VM with PowerShell Direct at the same time, calls can fail with errors such as an invalid credential.
 - If a script of `vm_exec` runs `exit` in `Invoke-Expression`, the exit code is not known. `failed` is `true` then.
-- Operations on power, checkpoints and the configuration cannot be stopped once they have started.
+- Operations on power, checkpoints and the configuration, and creating and deleting VMs, cannot be stopped once they have started.
 - Results of long operations cannot be read after `tweezers` was started again.
 - Whether the image of the screen reaches the model of an agent depends on how the agent is made.
 - Dragging uses the left button only.
 - Each call copies one file. The dates, attributes and access rights of the file are not copied.
 - Without `overwrite`, `vm_copy_from` needs a folder on a file system with hard links, such as NTFS. On exFAT, set `overwrite` to `true`.
 - `started` is calculated from the uptime and can be a few seconds off. It also becomes newer when a saved VM is started, and it can move after a pause. `restarted` of `vm_wait` does not tell these from a restart.
-- Creating and deleting VMs, adding disks, changing the boot order and creating virtual switches are not provided.
+- Copying existing VMs, exporting and importing VMs, creating templates, adding and extending disks, changing the boot order, setting up nested virtualization and creating virtual switches are not provided.
+- People and programs that can operate Hyper-V can change the mark in the notes of a VM. Without the mark, `tweezers` does not treat the VM as one that it created.
+- The account of a template connects to a Linux guest only over a Hyper-V socket.

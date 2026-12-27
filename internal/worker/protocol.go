@@ -4,7 +4,7 @@
 package worker
 
 // ProtocolVersion must equal ProtocolVersion in worker/Program.cs.
-const ProtocolVersion = 7
+const ProtocolVersion = 8
 
 // Request is one operation. VM is a VM ID, not a name.
 type Request struct {
@@ -39,9 +39,28 @@ type Request struct {
 	Memory    *Memory `json:"memory,omitempty"` // all settings, also those that stay
 	TimeoutMs int     `json:"timeoutMs,omitempty"`
 
+	Create *Creation `json:"create,omitempty"`
+
 	// Watch is called with -1 when the request is sent after it waited for its turn, and with the percentage each
 	// time that Hyper-V reports a higher one. It must not block. Calls can come after Call returned for a canceled ctx.
 	Watch func(percent int) `json:"-"`
+}
+
+// Creation is a VM to create. The caller checked the values and holds the files open.
+type Creation struct {
+	Name       string `json:"name"`
+	Folder     string `json:"folder"`             // existing and empty; its name becomes a part of the mark
+	Template   string `json:"template,omitempty"` // its name, for the mark
+	Source     string `json:"source,omitempty"`   // virtual disk of the template; empty creates an empty disk
+	FullCopy   bool   `json:"fullCopy,omitempty"` // of Source, instead of a differencing disk
+	DiskGB     int    `json:"diskGb,omitempty"`
+	ISO        string `json:"iso,omitempty"`
+	Generation int    `json:"generation"`
+	SecureBoot string `json:"secureBoot"` // windows, linux or off
+	TPM        bool   `json:"tpm,omitempty"`
+	CPU        int    `json:"cpu"`
+	MemoryMB   int    `json:"memoryMb"`
+	Switch     string `json:"switch,omitempty"` // ID; empty leaves the adapter unconnected
 }
 
 // Response is the result of the request with the same ID.
@@ -58,6 +77,9 @@ type Response struct {
 	Status      *Status      `json:"status"`
 	Info        *Info        `json:"info"`
 	Switches    []Switch     `json:"switches"`
+	Host        *Host        `json:"host"`
+	Image       *Disk        `json:"image"`
+	Created     string       `json:"created"` // ID of the new VM
 }
 
 // Region is a part of the screen in pixels.
@@ -150,6 +172,12 @@ type Switch struct {
 	Name string `json:"name"`
 }
 
+// Host is what creating a VM needs to know about the host.
+type Host struct {
+	DiskFolder string `json:"diskFolder"` // for virtual disks, in the settings of Hyper-V
+	TPM        bool   `json:"tpm"`        // it has a certificate for virtual TPMs
+}
+
 // Hello is the answer to the first request.
 type Hello struct {
 	Protocol int `json:"protocol"`
@@ -160,6 +188,9 @@ type VM struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
+	// Mark holds the lines that tweezers wrote into the notes; see Created. Folder is only there with it.
+	Mark   string `json:"mark,omitempty"`
+	Folder string `json:"folder,omitempty"`
 }
 
 // Checkpoint is a checkpoint of a VM.

@@ -27,6 +27,8 @@ Accept=yes
 WantedBy=sockets.target
 ```
 
+A VM that was created from a template (topic `create`) can use the account of the template. Then tweezers uses only the Hyper-V socket: the key of the server is not stored for a new VM, so nothing would tell whether the right guest answers. For the network, the user stores an account for that VM.
+
 ## Scripts
 
 - The script runs in bash, or in sh if there is no bash, whatever the login shell of the account is. `shell` in the result tells which one.
@@ -58,6 +60,7 @@ If the error says that the script may still run, look for it with another call.
 | --- | --- |
 | `it is not known yet whether this guest runs Windows or Linux ...` | Wait with `vm_wait` until `exec`. If it stays, the user has to enable the integration service Key-Value Pair Exchange of the VM. |
 | `no SSH server of this guest answered ...` | Check in the guest that the server runs, for example on the screen. See "How tweezers connects". |
+| `this Linux guest does not offer SSH over a Hyper-V socket, or not yet ...` | The VM uses the account of its template. While the guest starts, wait with `vm_wait` until `exec`. If it stays, tell the user what the error says. |
 | `... its key is not stored ...` | Ask the user to store the account again while the VM runs. |
 | `the SSH server has another key than the stored one ...` | Tell the user. Only if the user knows why, such as a new installation, the account can be stored again. |
 | `the SSH server refused the stored account ...` | Do not repeat it: the server may lock out the host. Ask the user to check the account. |

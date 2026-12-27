@@ -12,6 +12,7 @@
 - [必要なもの](#必要なもの)
 - [実行ファイルの入手](#実行ファイルの入手)
 - [ゲストのアカウントの登録](#ゲストのアカウントの登録)
+- [VM を作る準備](#vm-を作る準備)
 - [エージェントへの登録](#エージェントへの登録)
 - [動作の確認](#動作の確認)
 - [使い方](#使い方)
@@ -134,6 +135,61 @@ CodeBlock: Linux の VM のアカウントの登録 (パスワードと秘密鍵
 
 > [!IMPORTANT]
 > このコマンドは自分で実行してください。エージェントとの会話にパスワードを書かないでください。
+
+## VM を作る準備
+
+エージェントに新しい VM を作らせる場合だけ必要です。元になるものは 2 種類あります。
+
+Table: VM の元になるもの
+
+| 元 | 特長 | 準備 |
+| --- | --- | --- |
+| テンプレート | OS が入ったディスク。数十秒で使える VM ができる | OS を入れて一般化したディスクと、アカウントの登録 |
+| ISO | OS のインストール メディア。エージェントが画面を操作してインストールする | ISO を置いたフォルダー |
+
+どちらの場合も、登録に `--allow-create` を加えます。
+
+```shell
+tweezers register --agent claude --allow-create --allow-template win11-clean=C:\templates\win11-clean.vhdx --allow-power --allow-exec
+```
+
+CodeBlock: テンプレートからの作成を許可する登録の例
+
+ISO から作る場合は、`--allow-template` の代わりに `--allow-iso DIR` を付けます。画面を操作させるために、`--allow-input` と `--allow-power` も要ります。上限の決め方と注意は [運用ガイド](operations.md#vm-の作成を許可する場合)、オプションの詳細は [リファレンス](reference.md#作成の許可) を参照してください。
+
+### テンプレートの用意
+
+1. VM を作り、OS と必要なプログラムを入れます。ISO から `vm_create` で作った VM も使えます。
+2. 後で説明する方法で一般化し、シャットダウンします。一般化は、コンピューターごとに異なるべき情報を消して、複製できる状態にする作業です。
+3. チェックポイントがあれば削除し、`.vhdx` のファイルを専用のフォルダーに複製します。
+4. 複製したファイルを読み取り専用にします。
+5. テンプレートにサインインできるアカウントを登録します。
+
+```powershell
+Copy-Item 'C:\path\to\vm\disk.vhdx' C:\templates\win11-clean.vhdx
+Set-ItemProperty C:\templates\win11-clean.vhdx IsReadOnly $true
+C:\path\to\tweezers.exe credential set --template win11-clean
+```
+
+CodeBlock: テンプレートの複製とアカウントの登録
+
+Windows では、管理者として開いた PowerShell で `sysprep` を実行します。応答ファイルには、作った VM でサインインできるローカル アカウントと、初期設定の画面を省く設定を書きます。書かないと、作った VM は初期設定の画面で止まり、`vm_exec` を使えません。
+
+```powershell
+& "$env:SystemRoot\System32\Sysprep\sysprep.exe" /generalize /oobe /shutdown /mode:vm /unattend:C:\Windows\Temp\unattend.xml
+```
+
+CodeBlock: Windows の一般化
+
+- ドライブの暗号化 (BitLocker、デバイスの暗号化) は、先に解除します。仮想 TPM を付けた VM では、インストールの間に自動で始まることがあります。`Disable-BitLocker C:` で解除し、`Get-BitLockerVolume C:` の `VolumeStatus` が `FullyDecrypted` になるまで待ちます。
+- 応答ファイルのパスワードは、`sysprep` に渡した元のファイルに残ります。テンプレートから作るすべての VM に複製されるため、VM を作った後の最初のスクリプトで消します。
+- 作った VM の最初の起動では、Windows が再起動することがあります。初期設定の画面が続いていても、`vm_wait` の `exec` に届き、`vm_exec` を使えます。デスクトップが要る作業では、`vm_screenshot` で画面も確かめさせます。
+
+Linux では、次の準備をします。
+
+- [Hyper-V ソケットを設定](operations.md#hyper-v-ソケットの設定) します。テンプレートのアカウントは、ここだけで使うためです。
+- `/etc/machine-id` を空にします。次の起動で、VM ごとの値が作られます。
+- SSH のサーバーの鍵 (`/etc/ssh/ssh_host_*`) は、残すと、すべての VM で同じになります。VM ごとに変える場合は、鍵を消し、起動のたびに `ssh-keygen -A` を実行する設定を加えます。Debian は、消した鍵を自動では作り直しません。鍵がないと SSH のサーバーが起動せず、`vm_exec` を使えません。
 
 ## エージェントへの登録
 
@@ -273,6 +329,7 @@ Table: 指示の例
 | VM の OS の版と、空き容量を調べて | `vm_exec` |
 | このインストーラーを VM に送って実行し、ログを持ち帰って | `vm_copy_to`、`vm_exec`、`vm_copy_from` |
 | メモリを 2 GB にして、起動するか確かめて | `vm_configure`、`vm_power`、`vm_wait` |
+| テンプレートから新しい VM を作って試し、終わったら削除して | `vm_create`、`vm_power`、`vm_wait`、`vm_exec`、`vm_delete` |
 | チェックポイントを作ってから試して、終わったら元に戻して | `vm_checkpoint_create`、`vm_power`、`vm_checkpoint_apply` |
 
 - **コマンドで済むことは `vm_exec` に任せる**: 出力が文字で返るため、画面を読み取るより確実です。
@@ -316,6 +373,12 @@ Table: 症状と対処
 | `the VM is paused` と表示される | `vm_power` の `resume` で再開させる。`--allow-power` が必要 |
 | `file transfer is disabled when elevated` と表示される | Hyper-V Administrators に入り、昇格せずに使う ([必要なもの](#必要なもの)) |
 | `the user must also allow the current switch` と表示される | 今の接続先の仮想スイッチも `--allow-switch` で許可する |
+| `the file of this template is not read-only` と表示される | テンプレートのファイルを [読み取り専用にする](#テンプレートの用意) か、`disk_mode` に `full` を指定させる |
+| `the file of this template cannot be opened` と表示される | ファイルの有無と、そのディスクを直接使っている VM が動いていないかを確かめる |
+| `this host is not prepared for virtual TPMs` と表示される | Hyper-V マネージャーで、どれかの第 2 世代の VM の設定を開き、「トラステッド プラットフォーム モジュールを有効にする」を 1 回有効にする |
+| `creating and deleting VMs is disabled when elevated` と表示される | Hyper-V Administrators に入り、昇格せずに使う ([必要なもの](#必要なもの)) |
+| `this Linux guest does not offer SSH over a Hyper-V socket, or not yet` と表示される | ゲストの起動が終わるまで待つ。続く場合は、テンプレートに [Hyper-V ソケットを設定する](operations.md#hyper-v-ソケットの設定) か、VM ごとにアカウントを登録する |
+| Windows の ISO から作った VM が、ISO から起動しない | 起動の直後に、キーを数回押させる。Windows の ISO は、数秒の間にキーを押したときだけ起動する |
 
 ## 検証済みの範囲
 

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-27 08:01:47 JST
+最終更新日時: 2026-12-27 10:41:43 JST
 最終更新エージェント: claude code / セッション ID: df56df41-802d-4112-bb30-6d51568a626b
 稼働 OS: Windows
 上流文書: `261226-advisory-adoption-overview.md`、`261226-advisory-adoption-discussion.md` (削除あり)
@@ -17,7 +17,7 @@
 | 決定 ID | 題名 | 最終更新日 | 源泉 |
 | --- | --- | --- | --- |
 | [LADR-001](#ladr-001-案件の目的と進め方) | 案件の目的と進め方 | 2026-12-26 | 対話での指示 |
-| [LADR-002](#ladr-002-段階の分け方と実機での確認) | 段階の分け方と実機での確認 | 2026-12-26 | [Q-001](261226-advisory-adoption-discussion.md#q-001-実装の進め方)、[Q-003](261226-advisory-adoption-discussion.md#q-003-実機の確認に使う-vm)、[Q-004](261226-advisory-adoption-discussion.md#q-004-最終仕様の前の実機調査)、[Q-044](261226-advisory-adoption-discussion.md#q-044-段階の構成)、[Q-061](261226-advisory-adoption-discussion.md#q-061-linux-の-vm-の作り方)、[Q-062](261226-advisory-adoption-discussion.md#q-062-インストールする-linux)、[Q-063](261226-advisory-adoption-discussion.md#q-063-linux-の-vm-のネットワーク)、[Q-064](261226-advisory-adoption-discussion.md#q-064-linux-の-vm-のパスワード)、[Q-065](261226-advisory-adoption-discussion.md#q-065-linux-の-vm-の片付け) |
+| [LADR-002](#ladr-002-段階の分け方と実機での確認) | 段階の分け方と実機での確認 | 2026-12-27 | [Q-001](261226-advisory-adoption-discussion.md#q-001-実装の進め方)、[Q-003](261226-advisory-adoption-discussion.md#q-003-実機の確認に使う-vm)、[Q-004](261226-advisory-adoption-discussion.md#q-004-最終仕様の前の実機調査)、[Q-044](261226-advisory-adoption-discussion.md#q-044-段階の構成)、[Q-061](261226-advisory-adoption-discussion.md#q-061-linux-の-vm-の作り方)、[Q-062](261226-advisory-adoption-discussion.md#q-062-インストールする-linux)、[Q-063](261226-advisory-adoption-discussion.md#q-063-linux-の-vm-のネットワーク)、[Q-064](261226-advisory-adoption-discussion.md#q-064-linux-の-vm-のパスワード)、[Q-065](261226-advisory-adoption-discussion.md#q-065-linux-の-vm-の片付け)、[Q-087](261226-advisory-adoption-discussion.md#q-087-段階-5-の実機の確認) |
 | [LADR-003](#ladr-003-互換性の扱い) | 互換性の扱い | 2026-12-26 | [Q-002](261226-advisory-adoption-discussion.md#q-002-互換性のない変更の扱い) |
 | [LADR-004](#ladr-004-許可した-vm-の照合) | 許可した VM の照合 | 2026-12-26 | [Q-005](261226-advisory-adoption-discussion.md#q-005-vm-の-id-と名前の照合) |
 | [LADR-005](#ladr-005-ワーカーへの要求の順序と進捗) | ワーカーへの要求の順序と進捗 | 2026-12-26 | [Q-006](261226-advisory-adoption-discussion.md#q-006-ワーカーへの要求の直列化)、[Q-036](261226-advisory-adoption-discussion.md#q-036-進捗通知) |
@@ -33,7 +33,7 @@
 | [LADR-015](#ladr-015-長い処理の照会) | 長い処理の照会 | 2026-12-26 | [Q-024](261226-advisory-adoption-discussion.md#q-024-長い処理の状態の照会)、[Q-047](261226-advisory-adoption-discussion.md#q-047-長い処理の返し方)、[Q-051](261226-advisory-adoption-discussion.md#q-051-シェルでの長い処理の待ち方)、[Q-052](261226-advisory-adoption-discussion.md#q-052-番号を返した後の-vm_exec-の中止) |
 | [LADR-016](#ladr-016-linux-ゲストでのコマンド実行) | Linux ゲストでのコマンド実行 | 2026-12-27 | [Q-030](261226-advisory-adoption-discussion.md#q-030-linux-ゲストでのコマンド実行)、[Q-049](261226-advisory-adoption-discussion.md#q-049-linux-ゲストへの-ssh-の経路)、[Q-066](261226-advisory-adoption-discussion.md#q-066-ssh-の認証)、[Q-067](261226-advisory-adoption-discussion.md#q-067-ssh-の接続先の確認)、[Q-068](261226-advisory-adoption-discussion.md#q-068-hyper-v-ソケットの準備)、[Q-069](261226-advisory-adoption-discussion.md#q-069-linux-でのコマンド実行のツール)、[Q-070](261226-advisory-adoption-discussion.md#q-070-linux-で使うシェル)、[Q-071](261226-advisory-adoption-discussion.md#q-071-linux-での管理者の操作)、[Q-075](261226-advisory-adoption-discussion.md#q-075-ゲストの-ip-アドレスの調べ方) |
 | [LADR-017](#ladr-017-入力スキーマ結果ツールの一覧注釈) | 入力スキーマ、結果、ツールの一覧、注釈 | 2026-12-26 | [Q-032](261226-advisory-adoption-discussion.md#q-032-入力スキーマの制約)、[Q-033](261226-advisory-adoption-discussion.md#q-033-構造化した結果)、[Q-034](261226-advisory-adoption-discussion.md#q-034-使えないツールの非表示)、[Q-035](261226-advisory-adoption-discussion.md#q-035-openworldhint-の見直し)、[Q-050](261226-advisory-adoption-discussion.md#q-050-画像を返すツールの-json-の置き場所) |
-| [LADR-018](#ladr-018-vm-の作成) | VM の作成 | 2026-12-26 | [Q-038](261226-advisory-adoption-discussion.md#q-038-vm-の作成と削除の範囲)、[Q-039](261226-advisory-adoption-discussion.md#q-039-作成した-vm-の所有の記録)、[Q-040](261226-advisory-adoption-discussion.md#q-040-作成した-vm-に許す操作)、[Q-042](261226-advisory-adoption-discussion.md#q-042-作成した-vm-のゲストのアカウント)、[Q-041](261226-advisory-adoption-discussion.md#q-041-作成した-vm-のディスクの削除)、[Q-045](261226-advisory-adoption-discussion.md#q-045-昇格時の-vm-の作成と削除)、[Q-046](261226-advisory-adoption-discussion.md#q-046-作成した-vm-の片付けの時点) |
+| [LADR-018](#ladr-018-vm-の作成) | VM の作成 | 2026-12-27 | [Q-038](261226-advisory-adoption-discussion.md#q-038-vm-の作成と削除の範囲)、[Q-039](261226-advisory-adoption-discussion.md#q-039-作成した-vm-の所有の記録)、[Q-040](261226-advisory-adoption-discussion.md#q-040-作成した-vm-に許す操作)、[Q-042](261226-advisory-adoption-discussion.md#q-042-作成した-vm-のゲストのアカウント)、[Q-041](261226-advisory-adoption-discussion.md#q-041-作成した-vm-のディスクの削除)、[Q-045](261226-advisory-adoption-discussion.md#q-045-昇格時の-vm-の作成と削除)、[Q-046](261226-advisory-adoption-discussion.md#q-046-作成した-vm-の片付けの時点)、[Q-076](261226-advisory-adoption-discussion.md#q-076-テンプレートの形)、[Q-077](261226-advisory-adoption-discussion.md#q-077-テンプレートから作るディスクの方式)、[Q-078](261226-advisory-adoption-discussion.md#q-078-作成と削除の許可の分け方)、[Q-079](261226-advisory-adoption-discussion.md#q-079-作成できる台数の既定値)、[Q-080](261226-advisory-adoption-discussion.md#q-080-作成する-vm-の-cpu-とメモリの上限)、[Q-081](261226-advisory-adoption-discussion.md#q-081-作成するディスクの大きさの上限)、[Q-082](261226-advisory-adoption-discussion.md#q-082-作成する-vm-の置き場所)、[Q-083](261226-advisory-adoption-discussion.md#q-083-作成する-vm-のネットワーク)、[Q-084](261226-advisory-adoption-discussion.md#q-084-仮想-tpm-への対応)、[Q-085](261226-advisory-adoption-discussion.md#q-085-iso-から作った-vm-のアカウント)、[Q-086](261226-advisory-adoption-discussion.md#q-086-削除した-vm-のアカウントの登録)、[Q-088](261226-advisory-adoption-discussion.md#q-088-差分ディスクで読み取り専用でないテンプレート) |
 | [LADR-019](#ladr-019-対象外とする機能) | 対象外とする機能 | 2026-12-26 | [Q-027](261226-advisory-adoption-discussion.md#q-027-vm-の複製)、[Q-028](261226-advisory-adoption-discussion.md#q-028-vm-のエクスポートとインポート)、[Q-031](261226-advisory-adoption-discussion.md#q-031-リモート-ホストの管理)、[Q-043](261226-advisory-adoption-discussion.md#q-043-一次報告が保留とした機能) |
 | [LADR-020](#ladr-020-診断) | 診断 | 2026-12-26 | [Q-037](261226-advisory-adoption-discussion.md#q-037-診断コマンド)、[Q-048](261226-advisory-adoption-discussion.md#q-048-mcp-の診断ツールが返す範囲) |
 | [LADR-021](#ladr-021-linux-への文字の入力) | Linux への文字の入力 | 2026-12-27 | [Q-074](261226-advisory-adoption-discussion.md#q-074-ubuntu-での文字の入力の不具合) |
@@ -67,7 +67,7 @@
 ## LADR-002 段階の分け方と実機での確認
 
 決定者: Tetsuo Honda  
-最終更新日: 2026-12-26
+最終更新日: 2026-12-27
 
 ### 背景と課題
 
@@ -83,6 +83,7 @@
 - Windows の VM は、利用者が指定した 1 台を使います。名前は記録に書きません。
 - Linux の VM は、Debian 13 と Ubuntu Server 26.04 の 2 台を 0 から作ります。空の VM を PowerShell で作り、インストールは `tweezers` で行います。Default Switch につなぎます。
 - Linux の VM のパスワードは、その VM だけで使う乱数とします。段階 4 の成果物の承認の後に、VM、ディスク、ISO を削除します。
+- 段階 5 では、名前が `tweezers-test-` で始まる VM を、同時に 2 台まで作って確かめます。Debian 13 と、利用者が用意した Windows 11 の ISO を使います。段階 5 の成果物の承認の後に、利用者の ISO を除いて、作ったものを削除します。
 - 採用した項目に関係する事実だけを、最終仕様の前に実機で調べます。
 - 信頼性、共通の土台、VM の操作、Linux、VM の作成と削除の 5 段階で進めます。
 
@@ -99,6 +100,7 @@
 | 2026-12-26 23:00 | [Q-063](261226-advisory-adoption-discussion.md#q-063-linux-の-vm-のネットワーク) | A: Default Switch | なし | 決定を補足 |
 | 2026-12-26 23:00 | [Q-064](261226-advisory-adoption-discussion.md#q-064-linux-の-vm-のパスワード) | A: エージェントのスクリプトが、この VM だけの乱数のパスワードを作って入力する | なし | 決定を補足 |
 | 2026-12-26 23:00 | [Q-065](261226-advisory-adoption-discussion.md#q-065-linux-の-vm-の片付け) | A: 段階 4 の成果物の承認の後に、構成、ディスク、ISO をすべて削除する | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-087](261226-advisory-adoption-discussion.md#q-087-段階-5-の実機の確認) | A: 共通の範囲に加えて、利用者が用意した Windows 11 の ISO でも確かめる | なし | 決定を補足 |
 
 ## LADR-003 互換性の扱い
 
@@ -539,7 +541,7 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 ## LADR-018 VM の作成
 
 決定者: Tetsuo Honda  
-最終更新日: 2026-12-26
+最終更新日: 2026-12-27
 
 ### 背景と課題
 
@@ -547,7 +549,12 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 
 ### 得られた事実
 
-- [Remove-VM](https://learn.microsoft.com/en-us/powershell/module/hyper-v/remove-vm) は、仮想ディスクを削除しません。
+- [Remove-VM](https://learn.microsoft.com/en-us/powershell/module/hyper-v/remove-vm) は、仮想ディスクを削除しません。実機では、空のフォルダーも残りました。
+- 昇格なしで、VM の作成と削除、仮想 TPM の設定、読み取り専用のテンプレートを 2 台で共有する差分ディスクの使用ができました (Windows 11 のホスト、空の VM)。
+- 差分ディスクの親のサイズを変えても、`Test-VHD` は異常を報告しませんでした。
+- VM の ID は、作るときに指定しても、Hyper-V が別の値を付けました。メモは、作成と同時に書けました。
+- Debian 13 は、消した SSH のサーバーの鍵を自動では作り直しません。鍵がないと、SSH のサーバーが起動しません。
+- 仮想 TPM を付けた Windows 11 では、インストールの間にディスクの暗号化が自動で始まりました。
 
 ### 決定
 
@@ -557,6 +564,17 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 - テンプレートにアカウントを登録し、作った VM で使います。
 - 昇格している場合は、作成も削除も断ります。
 - `vm_delete` を呼んだ時点で、VM の構成、ディスク、フォルダーを削除します。専用のフォルダーの中だけを対象とし、想定外のファイルがある場合は、残して場所を知らせます。
+- テンプレートは、一般化した仮想ディスクのファイルに名前を付けて、`--allow-template NAME=PATH` で 1 つずつ許可します。
+- ディスクは、既定で差分ディスクとし、`vm_create` の引数で全体の複製も選べます。差分ディスクでは、テンプレートのファイルが読み取り専用でなければ作成を断ります。
+- `--allow-create` は、作成と削除をまとめて許可します。値は付けません。
+- 作った VM は、既定で 4 台まで置けます。`--max-vms` で変えられます。
+- CPU とメモリの上限は、既定で 2 個と 4 GB とし、`--max-cpu` と `--max-memory` があればその値を使います。
+- ISO から作る場合のディスクは、大きさと上限を既定で 64 GB とし、`--max-disk` で上限を変えられます。
+- VM は、Hyper-V の既定のフォルダーの下に置きます。`--create-dir` で変えられます。
+- 作った VM は、ネットワークにつなぎません。`--allow-switch` で許可したスイッチを引数で指定した場合だけつなぎます。
+- 仮想 TPM を付けられるようにします。ホストの準備が足りなければ、作成を断って準備の方法を案内します。
+- ISO から作った VM のアカウントは、利用者が `tweezers credential set` で VM ごとに登録します。
+- `vm_delete` は、その VM に登録したアカウントも削除し、結果と操作ログに残します。
 - 作成に失敗した場合は、途中のものをその場で片付けます。異常終了で残ったものは、診断で知らせます。
 
 ### 経緯
@@ -570,6 +588,18 @@ VM の構成と状態を変える操作を、どこまで加えるかを決め�
 | 2026-12-26 17:48 | [Q-041](261226-advisory-adoption-discussion.md#q-041-作成した-vm-のディスクの削除) | A: 専用のフォルダーの中のディスクだけを削除する。昇格している場合と、想定外のファイルがある場合は、残して場所を知らせる | 正規の利用範囲内において、ゴミファイルを作業後に残さないようにする。 | 決定を補足 |
 | 2026-12-26 18:15 | [Q-045](261226-advisory-adoption-discussion.md#q-045-昇格時の-vm-の作成と削除) | A: 昇格している場合は、作成も削除も断り、Hyper-V Administrators への参加を案内する | なし | 決定を補足 |
 | 2026-12-26 18:15 | [Q-046](261226-advisory-adoption-discussion.md#q-046-作成した-vm-の片付けの時点) | A: `vm_delete` を呼んだ時点。VM の構成、ディスク、フォルダーを残さず削除する。作成に失敗した場合は、途中のものをその場で片付ける。異常終了で残ったものは、診断で知らせる | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-076](261226-advisory-adoption-discussion.md#q-076-テンプレートの形) | A: 仮想ディスクのファイルに名前を付けて、1 つずつ許可する | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-078](261226-advisory-adoption-discussion.md#q-078-作成と削除の許可の分け方) | A: まとめて許可する。`--allow-create` に値は付けない | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-079](261226-advisory-adoption-discussion.md#q-079-作成できる台数の既定値) | C: 4 台 | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-080](261226-advisory-adoption-discussion.md#q-080-作成する-vm-の-cpu-とメモリの上限) | A: 既定の上限を 2 個と 4[GB] とし、`--max-cpu` と `--max-memory` があればその値を使う | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-081](261226-advisory-adoption-discussion.md#q-081-作成するディスクの大きさの上限) | A: 既定の大きさと上限を 64[GB] とし、起動オプション (`--max-disk SIZE`) で上限を変えられる | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-082](261226-advisory-adoption-discussion.md#q-082-作成する-vm-の置き場所) | A: Hyper-V の既定のフォルダーの下を使い、起動オプション (`--create-dir DIR`) で変えられる | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-083](261226-advisory-adoption-discussion.md#q-083-作成する-vm-のネットワーク) | A: つながない。`vm_create` の引数で、`--allow-switch` で許可したスイッチを指定した場合だけつなぐ | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-084](261226-advisory-adoption-discussion.md#q-084-仮想-tpm-への対応) | A: 付けられるようにする。ホストの準備が足りなければ、作成を断って準備の方法を案内する | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-085](261226-advisory-adoption-discussion.md#q-085-iso-から作った-vm-のアカウント) | A: 利用者が、VM ごとに今の `tweezers credential set` で登録する | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-086](261226-advisory-adoption-discussion.md#q-086-削除した-vm-のアカウントの登録) | A: 削除する。結果と操作ログに、登録を削除したことを残す | なし | 決定を補足 |
+| 2026-12-27 09:31 | [Q-077](261226-advisory-adoption-discussion.md#q-077-テンプレートから作るディスクの方式) | C: 既定は差分ディスクとし、`vm_create` の引数で全体の複製も選べる | なし | 決定を補足 |
+| 2026-12-27 09:35 | [Q-088](261226-advisory-adoption-discussion.md#q-088-差分ディスクで読み取り専用でないテンプレート) | A: 作成を断り、読み取り専用にするか、全体の複製を指定するように案内する | なし | 決定を補足 |
 
 ## LADR-019 対象外とする機能
 

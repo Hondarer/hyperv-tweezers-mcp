@@ -156,6 +156,20 @@ tweezers call vm_exec vm=my-linux-vm script=@install.sh sudo=true --field stdout
 
 CodeBlock: Example of copying a file to a Linux guest and running a script as administrator
 
+### Creating and using a VM
+
+In a session that [permits creating VMs](reference.md#permitting-the-creation-of-vms), a VM can be created, and deleted after its use.
+
+```shell
+tweezers call vm_create name=build-1 template=win11-clean
+tweezers call vm_power vm=build-1 action=start
+tweezers call vm_wait vm=build-1 until=exec --field reached
+tweezers call vm_exec vm=build-1 script=@build.ps1 --field stdout
+tweezers call vm_delete vm=build-1
+```
+
+CodeBlock: Example of creating a VM from a template, running a script and deleting the VM
+
 ### Results of long operations
 
 An operation that takes longer than 50 seconds [returns a number and goes on](tools.md#long-operations). The JSON with the number is printed then, and the exit code is 3. Get the result with the number.
@@ -216,6 +230,7 @@ Table: Verified scope
 | Exit code 3 when `vm_wait` does not reach the state in time | Verified | Automated tests |
 | `vm_info`, `vm_dvd`, `vm_configure`, `vm_network`, `vm_copy_to` and `vm_copy_from` with `tweezers call` | Unverified | On a real machine they were called through MCP ([Tools Reference](tools.md#verified-scope)) |
 | `vm_exec` with `tweezers call` in a Linux guest | Unverified | Same as above |
+| `vm_create` and `vm_delete` with `tweezers call` | Unverified | Same as above |
 | `vm_operation_cancel` | Verified | Automated tests. On a real machine it was called through MCP ([Tools Reference](tools.md#verified-scope)) |
 | Using an elevated session from a shell that is not elevated | Verified | Same as above. Listing VMs, reading the screen, saving images, refusal of what is not permitted, and deletion of the images at the end |
 

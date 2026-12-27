@@ -264,10 +264,10 @@ func TestResults(t *testing.T) {
 		errOut string
 		args   []string
 	}{
-		{0, `{"hidden":1,"permitted":{"checkpoint":[],"copy_from":[],"copy_limit_mb":1024,"copy_to":[],"exec":true,"input":true,"iso":[],"max_cpu":0,"max_memory_mb":0,"power":["start"],"switches":[]},"vms":[{"id":"id-1","name":"lab","state":"running"}]}` + "\n", "", []string{"vm_list"}},
+		{0, `{"hidden":1,"permitted":{"checkpoint":[],"copy_from":[],"copy_limit_mb":1024,"copy_to":[],"create":false,"create_max_cpu":0,"create_max_memory_mb":0,"exec":true,"input":true,"iso":[],"max_cpu":0,"max_disk_gb":0,"max_memory_mb":0,"max_vms":0,"power":["start"],"switches":[],"templates":[]},"vms":[{"id":"id-1","name":"lab","state":"running"}]}` + "\n", "", []string{"vm_list"}},
 		{0, "1\n", "", []string{"vm_list", "--field", "hidden"}},
 		{0, "true\n", "", []string{"vm_wait", "vm=lab", "until=running", "--field", "reached"}},
-		{0, `{"checkpoint":[],"copy_from":[],"copy_limit_mb":1024,"copy_to":[],"exec":true,"input":true,"iso":[],"max_cpu":0,"max_memory_mb":0,"power":["start"],"switches":[]}` + "\n", "", []string{"vm_list", "--field=permitted"}},
+		{0, `{"checkpoint":[],"copy_from":[],"copy_limit_mb":1024,"copy_to":[],"create":false,"create_max_cpu":0,"create_max_memory_mb":0,"exec":true,"input":true,"iso":[],"max_cpu":0,"max_disk_gb":0,"max_memory_mb":0,"max_vms":0,"power":["start"],"switches":[],"templates":[]}` + "\n", "", []string{"vm_list", "--field=permitted"}},
 		{0, "<テスト>\n", "", []string{"vm_exec", "vm=lab", "script=@-", "timeout_seconds=5", "--field", "stdout"}},
 		{0, "", "", []string{"vm_exec", "vm=lab", "script=@-", "--field", "stderr"}},
 		{0, `{"failed":false,"state":"done","stdout":"<テスト>\n"}` + "\n", "", []string{"vm_exec", "vm=lab", "script=@-"}},

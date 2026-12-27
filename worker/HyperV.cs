@@ -47,6 +47,12 @@ internal sealed partial class HyperV
     public List<VmInfo> List()
     {
         var vms = new List<VmInfo>();
+        var marks = new Dictionary<string, (string Mark, string Folder)>();
+        foreach (var settings in Rows(SystemSettings))
+        {
+            if (RealizedId(settings) is { } marked && MarkIn(Notes(settings)) is { } mark)
+                marks[marked] = (mark, (string)settings["ConfigurationDataRoot"]);
+        }
         using var searcher = new ManagementObjectSearcher(Scope,
             new ObjectQuery("SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem"));
         using var results = searcher.Get();
@@ -58,11 +64,14 @@ internal sealed partial class HyperV
                 // Caption tells them apart as well, but it is localized.
                 if (!Guid.TryParse((string)o["Name"], out var id))
                     continue;
+                var found = marks.GetValueOrDefault(id.ToString());
                 vms.Add(new VmInfo
                 {
                     Id = id.ToString(),
                     Name = (string)o["ElementName"],
                     State = StateName((ushort)o["EnabledState"]),
+                    Mark = found.Mark,
+                    Folder = found.Folder,
                 });
             }
         }

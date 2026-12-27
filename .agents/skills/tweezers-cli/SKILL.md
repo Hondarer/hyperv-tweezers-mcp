@@ -73,11 +73,12 @@ tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\to-vm\setup.msi guest_p
 - `vm_wait` also ends with exit code 3 when the VM did not reach the state in time. Its result has no `operation`: run the same command again.
 - `vm_copy_to` and `vm_copy_from` work only in the folders in `copy_to` and `copy_from` of `permitted`. Ask the user before you place a file on the host or in the VM that the task does not need.
 - For Linux guests, read `tweezers call tweezers_help topic=linux` before you run scripts or copy files. `sudo=true` runs a script as root.
+- If `create` in `permitted` is true, read `tweezers call tweezers_help topic=create` before you create a VM. Delete only VMs that you created for this task, and ask the user before you delete any other.
 - With several sessions, select one with `--session NAME`.
 
 ### Finish
 
-Delete the files that you wrote. Tell the user that the session can be ended with Ctrl+C in its terminal, which deletes the images too.
+Delete the files that you wrote and the VMs that you created and no longer need. Tell the user that the session can be ended with Ctrl+C in its terminal, which deletes the images too.
 
 ## If something fails
 

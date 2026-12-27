@@ -75,6 +75,10 @@ Table: Permissions
 | Change processors or memory | `--max-cpu N`, `--max-memory SIZE` | The VM can use this much of the host. A limit below the present value keeps the tools from returning to it. |
 | Switch the network | `--allow-switch NAME` | The VM can reach the network of this switch. Give both the present switch and the new one. |
 
+| Create VMs, and use and delete them | `--allow-create` with `--allow-template NAME=PATH` or `--allow-iso DIR` | The agent can use and delete every VM that tweezers created, also in another server or session. New VMs use disk space and memory of the host. |
+
+For `--allow-create`, agree on the limits too: `--max-vms` (4 by default), `--max-disk` (64GB, for VMs from ISO files), `--max-cpu` and `--max-memory` (2 processors and 4 GB without them; with them, the existing VMs in `--allow-vm` can be changed too). The file of a template must be read-only. To prepare one, see [Preparing a template](../../../docs/en/user-guide.md#preparing-a-template).
+
 Recommend empty folders made for this purpose, not a drive or the user folder, and different ones for the two directions. The folders must exist. `--copy-limit SIZE` changes the largest file, 1GB by default.
 
 `--allow-power` and `--allow-checkpoint` can permit only some of the actions, for example `--allow-power=start,shutdown` and `--allow-checkpoint=list,create`. The actions are `start`, `shutdown`, `restart`, `turn_off`, `save`, `pause` and `resume`, and `list`, `create`, `apply` and `delete`. Propose this when the purpose does not need the others. Without a value, the option permits all.
@@ -90,6 +94,8 @@ Only for `--allow-exec`, `--allow-copy-to` and `--allow-copy-from`. Ask the user
 ```powershell
 & 'C:\path\to\tweezers.exe' credential set my-test-vm
 ```
+
+For a template, the user runs `credential set --template NAME` once instead, and the VMs that are created from it use this account.
 
 Recommend an account that is valid only in this VM. `tweezers credential list` shows the VMs and user names without the passwords.
 
@@ -121,7 +127,7 @@ Run the diagnosis with the agreed options. It changes nothing and does not sign 
 
 The agent loads a new server when it starts, so the user may have to start it again. Then:
 
-1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others: `input` and `exec` are true or false, `power` and `checkpoint` list the actions, and `copy_to`, `copy_from`, `iso` and `switches` the folders and switches.
+1. Call `vm_list`. The agreed VMs must be in `vms`, and `permitted` must hold the agreed permissions and no others: `input` and `exec` are true or false, `power` and `checkpoint` list the actions, `copy_to`, `copy_from`, `iso` and `switches` the folders and switches, and `create` and `templates` whether VMs can be created and from which templates.
 2. If the VM is running, call `vm_screenshot` once.
 3. Read `tweezers_help` before operating the VM.
 

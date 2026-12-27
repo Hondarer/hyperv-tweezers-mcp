@@ -26,7 +26,7 @@ func doctorMain(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	o.addTo(fs)
-	switch err := fs.Parse(args); {
+	switch err := o.read(fs, args); {
 	case errors.Is(err, flag.ErrHelp), len(args) > 0 && isHelp(args[0]):
 		fmt.Fprint(stdout, doctorSynopsis, doctorAbout)
 		fs.SetOutput(stdout)

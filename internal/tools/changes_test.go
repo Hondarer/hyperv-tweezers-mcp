@@ -22,6 +22,7 @@ type deviceHost struct {
 	statuses []worker.Status
 	screen   *worker.Screen
 	changes  []bool
+	create   *createHost
 }
 
 func deviceDeps() (Deps, *deviceHost, *manager) {
@@ -39,6 +40,9 @@ func deviceDeps() (Deps, *deviceHost, *manager) {
 }
 
 func (h *deviceHost) Call(ctx context.Context, r worker.Request) (*worker.Response, error) {
+	if h.create != nil && (r.Op == "host" || r.Op == "image") {
+		return h.create.Call(ctx, r)
+	}
 	res, err := h.fake.Call(ctx, r)
 	switch r.Op {
 	case "list":

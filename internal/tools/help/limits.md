@@ -11,10 +11,12 @@ The settings above hold the numbers. This is what tweezers cannot do, and what t
 | Copying files to a place that only root can write in Linux | Copy to the home folder, and move the file with `vm_exec` and `sudo`. |
 | Copying a folder | Copy a zip or tar file (topic `files`). |
 | Seeing the desktop of an enhanced session | tweezers sees the console only (topic `input`). |
-| Creating or deleting VMs, adding disks, changing the boot order | Ask the user. |
+| Creating VMs without a template or an ISO file, copying a VM, making a template | Ask the user. |
+| Deleting VMs that tweezers did not create | Ask the user. |
+| Adding or resizing disks, changing the boot order | Ask the user, or create another VM (topic `create`). |
 | Changing processors or memory while the VM runs | Shut it down first. |
 | Deleting checkpoints that tweezers did not create | Ask the user. |
-| Stopping a power, checkpoint or settings operation | Wait for it with `vm_operation_status`. |
+| Stopping an operation on power, checkpoints or settings, or the creation or deletion of a VM | Wait for it with `vm_operation_status`. |
 | Reading results after tweezers was started again | Look at the VM. Let long scripts write their result to a file in the guest. |
 
 Input operations and screenshots run one at a time. An input to a VM also waits until the input before it has returned its screen. Operations on power, checkpoints and settings run one at a time too, but separately from them. `vm_exec` and the copy tools run one call at a time for each VM.

@@ -29,7 +29,9 @@ tweezers session stop [--session NAME]
 tweezers tools [--session NAME] [--schema] [--instructions] [TOOL ...]
 tweezers call TOOL [--session NAME] [--json FILE] [--image FILE] [--field KEY] [KEY=VALUE ...]
 tweezers credential set [--user NAME] [--password-stdin] [--key FILE] [--address HOST] [--host-key FINGERPRINT] VM
+tweezers credential set [--user NAME] [--password-stdin] [--key FILE] --template NAME
 tweezers credential delete VM
+tweezers credential delete --template NAME
 tweezers credential list
 tweezers doctor [options]
 tweezers version
@@ -75,15 +77,20 @@ Table: 起動オプション
 | `--allow-copy-from DIR` | なし | VM のファイルを、ホストのこのフォルダーに受け取ることを許可する。複数回指定できる |
 | `--copy-limit SIZE` | `1GB` | 転送できるファイルの大きさの上限。これだけでは何も許可しない |
 | `--allow-iso DIR` | なし | ホストのこのフォルダーの ISO ファイルを、接続し、取り外すことを許可する。複数回指定できる |
-| `--max-cpu N` | なし | 仮想プロセッサの数を、N 個まで変えることを許可する |
-| `--max-memory SIZE` | なし | メモリを、この大きさまで変えることを許可する |
+| `--max-cpu N` | なし | 仮想プロセッサの数を、N 個まで変えることを許可する。`vm_create` の上限にもなる |
+| `--max-memory SIZE` | なし | メモリを、この大きさまで変えることを許可する。`vm_create` の上限にもなる |
 | `--allow-switch NAME` | なし | この名前か ID の仮想スイッチとの接続を変えることを許可する。複数回指定できる |
+| `--allow-create` | 無効 | VM の作成と、`tweezers` が作った VM の使用と削除を許可する ([作成の許可](#作成の許可)) |
+| `--allow-template NAME=PATH` | なし | この仮想ディスク (`.vhdx`) を、`NAME` という名前のテンプレートとして使うことを許可する。複数回指定できる |
+| `--max-vms N` | 4 | ホストに置ける、`tweezers` が作った VM の数の上限 |
+| `--max-disk SIZE` | `64GB` | ISO から作る VM のディスクの大きさの上限 |
+| `--create-dir DIR` | Hyper-V の仮想ディスクの既定のフォルダーの下の `tweezers` | 作る VM を置くフォルダー |
 | `--hide-disabled-tools` | 無効 | 許可していないツールを、ツールの一覧から除く |
 | `--audit-log FILE` | なし | ツールの呼び出しをこのファイルに追記する ([操作ログ](#操作ログ)) |
 | `--worker PATH` | `tweezers.exe` と同じフォルダー | `tweezers-worker.exe` のパス |
 
 - `--allow-vm` の値は、大文字と小文字を区別しません。ハイフンで区切った 36 文字の GUID の形の値は VM の ID とだけ、それ以外の値は VM の名前とだけ照合します。
-- `DIR` は、ドライブ名から始まる絶対パスです。その下のフォルダーも含みます。存在しないフォルダーを指定すると、起動時のエラーになります。
+- `DIR` は、ドライブ名から始まる絶対パスです。許可するフォルダーでは、その下のフォルダーも含みます。存在しないフォルダーを指定すると、起動時のエラーになります。
 - `SIZE` は、`512MB` や `4GB` の形で書きます。`1GB` は 1024 MB です。
 - 許可は、許可したすべての VM に共通です。VM ごとに変える場合は、別の名前で複数のサーバーを登録します。
 - 設定は起動時に決まります。変えるには、エージェントの登録を直してサーバーを起動し直します。
@@ -109,6 +116,26 @@ CodeBlock: 操作を選んで許可する例
 - 同じオプションを繰り返すと、許可した操作を合わせます。
 - 空の値と知らない値は、使い方の誤りになります。`--allow-power=false` も同じです。`--allow-power=true` は、値を書かない場合と同じです。
 - 各操作の許可は独立しています。`apply` だけを許可した場合も、ID か名前が分かれば適用できます。
+
+#### 作成の許可
+
+`--allow-create` を付けると、エージェントは VM を作り、`tweezers` が作った VM を使い、削除できます。作った VM は [メモの印](tools.md#作った-vm-の印) で見分けるため、`--allow-vm` は要りません。
+
+```shell
+tweezers --mcp --allow-create --allow-template win11-clean=C:\templates\win11-clean.vhdx --max-vms 2 --allow-power --allow-exec
+```
+
+CodeBlock: テンプレートからの作成を許可する例
+
+- `--allow-template`、`--max-vms`、`--max-disk`、`--create-dir` には、`--allow-create` も必要です。なければ、起動時のエラーになります。
+- `NAME` には、64 文字までの英数字、`.`、`_`、`-` を使えます。大文字と小文字は区別しません。同じ名前は 1 回だけ使えます。
+- `PATH` は、ドライブ名から始まる絶対パスです。存在しないファイルを指定すると、起動時のエラーになります。
+- ISO から作らせるには `--allow-iso`、ネットワークにつながせるには `--allow-switch` も付けます。
+- 作る VM の上限は、`--max-cpu` と `--max-memory` を付けなければ、仮想プロセッサ 2 個とメモリ 4 GB です。
+- `--max-vms` は、このサーバーだけでなく、ホストにある `tweezers` が作ったすべての VM を数えます。
+
+> [!IMPORTANT]
+> `--max-cpu` と `--max-memory` を付けると、`--allow-vm` で許可した既存の VM の構成も、`vm_configure` で変えられるようになります。
 
 ## サブコマンド
 
@@ -152,7 +179,7 @@ Table: session の操作
 `session list` のほかは、`--session NAME` でセッションを選びます。省略すると環境変数 `TWEEZERS_SESSION`、それもなければ `default` です。名前には、32 文字までの英数字、`.`、`_`、`-` を使えます。
 
 ```json
-{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[],"copy_to":[],"copy_from":[],"copy_limit_mb":1024,"iso":[],"max_cpu":0,"max_memory_mb":0,"switches":[]}}
+{"name":"default","pid":4321,"started":"2026-12-23T09:15:02+09:00","version":"v20261223.0.0","elevated":false,"allowed_vms":["my-test-vm"],"permitted":{"input":true,"exec":false,"power":["start","shutdown"],"checkpoint":[],"copy_to":[],"copy_from":[],"copy_limit_mb":1024,"iso":[],"max_cpu":0,"max_memory_mb":0,"switches":[],"create":false,"templates":[],"max_vms":0,"max_disk_gb":0,"create_max_cpu":0,"create_max_memory_mb":0}}
 ```
 
 CodeBlock: session status の出力の例
@@ -200,15 +227,17 @@ Table: call のオプション
 
 ### credential
 
-`vm_exec` とファイルの転送がゲストへのサインインに使うアカウントを管理します。アカウントは、実行したユーザーの Windows 資格情報マネージャーに、VM の ID ごとに保存します。
+`vm_exec` とファイルの転送がゲストへのサインインに使うアカウントを管理します。アカウントは、実行したユーザーの Windows 資格情報マネージャーに、VM の ID ごとに保存します。テンプレートのアカウントは、テンプレートの名前ごとに保存します。
 
 Table: credential の操作
 
 | 操作 | 内容 |
 | --- | --- |
 | `credential set VM` | アカウントを登録する。登録済みなら置き換える。ユーザー名とパスワードは画面で尋ねる。Linux の VM では、稼働中に実行すると、SSH のサーバーの鍵も保存する |
+| `credential set --template NAME` | テンプレートのアカウントを登録する。このテンプレートから作った VM のうち、自分の登録がないものが使う |
 | `credential delete VM` | アカウントを削除する。VM がすでになくても、登録した VM の名前か ID で削除できる |
-| `credential list` | 登録した VM の ID、名前、ユーザー名、サインインの方法 (`password` か `key`)、登録した接続先を表示する。パスワードと鍵は表示しない |
+| `credential delete --template NAME` | テンプレートのアカウントを削除する |
+| `credential list` | 登録した VM の ID (テンプレートでは `template:NAME`)、名前、ユーザー名、サインインの方法 (`password` か `key`)、登録した接続先を表示する。パスワードと鍵は表示しない |
 
 `VM` には、VM の名前か ID を指定します。照合の規則は [--allow-vm](#オプション) と同じです。
 
@@ -216,11 +245,14 @@ Table: credential set のオプション
 
 | オプション | 説明 |
 | --- | --- |
+| `--template NAME` | VM の代わりに、[--allow-template](#作成の許可) に書く名前を指定する。`--address` と `--host-key` とは一緒に使えない |
 | `--user NAME` | ゲストでのユーザー名 |
 | `--password-stdin` | パスワードを標準入力の 1 行目から読む。`--user` も必要 |
 | `--key FILE` | Linux だけ。サインインに使う秘密鍵のファイル (OpenSSH か PEM の形式)。パスワードは `sudo` だけに使い、省ける |
 | `--address HOST` | Linux だけ。SSH の接続先の IP アドレスかホスト名。自動で見つからない場合に指定する |
 | `--host-key FINGERPRINT` | Linux だけ。サーバーの鍵の要約 (`SHA256:` で始まる)。画面で確かめる代わりに指定する |
+
+テンプレートのアカウントは、Linux ゲストでは Hyper-V ソケットだけで使います。新しい VM のサーバーの鍵は登録されていないため、ネットワークでは相手を確かめられないためです。ネットワークを使う場合は、VM ごとに登録します。
 
 オプションは VM の前に書きます。パスワードを引数で渡す方法はありません。コマンド ラインは、ほかのプログラムから見えるためです。登録し直すと、鍵と接続先も含めて、すべて置き換えます。
 
@@ -255,10 +287,11 @@ Table: 調べる内容
 | `--allow-vm`、`--allow-switch` | 見つからない値と、同じ名前のものが複数ある値 |
 | 許可した VM | 状態、ハートビート、統合サービス、アカウントの登録の有無。登録のある Linux の VM では、サーバーの鍵の登録の有無 |
 | 許可したフォルダー | 存在するか |
+| `--allow-create` を付けた場合 | 昇格していないか、テンプレートのファイルの有無と読み取り専用か、作った VM の数、作成の途中で残った VM とフォルダー、仮想 TPM の準備 |
 | 操作ログ | 書き込めるか。ファイルがなければ、作らずに、フォルダーがあるかだけを調べる |
 
 ```text
-ok      worker: protocol 7
+ok      worker: protocol 8
 ok      Hyper-V: connected
 error   --allow-vm "my-test-vm": VM not found. Check the VM name or ID.
 ```
@@ -279,8 +312,8 @@ Table: MCP サーバーの仕様
 | --- | --- |
 | 通信方式 | 標準入出力。標準出力には MCP のメッセージだけを書き、診断は標準エラーに書く |
 | サーバー名 | `tweezers` |
-| ツール | 22 個。許可の有無にかかわらず、すべて一覧に載る。`--hide-disabled-tools` を付けると、許可したものだけが載る |
-| リソース | `tweezers://help/<topic>` の 11 個 (`text/markdown`) |
+| ツール | 24 個。許可の有無にかかわらず、すべて一覧に載る。`--hide-disabled-tools` を付けると、許可したものだけが載る |
+| リソース | `tweezers://help/<topic>` の 12 個 (`text/markdown`) |
 | 終了 | 標準入力が閉じると終了する。`tweezers` が起動したプロセスも終了する |
 
 ### エージェントへの案内
@@ -308,14 +341,14 @@ Table: tweezers が起動するプロセス
 
 | プロセス | 用途 |
 | --- | --- |
-| `tweezers-worker.exe` | Hyper-V の操作。画面と入力用、電源、チェックポイント、構成用に 1 つずつ、最初に必要になったときに起動する |
+| `tweezers-worker.exe` | Hyper-V の操作。画面と入力用、電源、チェックポイント、構成、VM の作成と削除用に 1 つずつ、最初に必要になったときに起動する |
 | `powershell.exe` | Windows ゲストの `vm_exec`、ファイルの転送、`vm_wait` の `exec`。呼び出しごと (`vm_wait` では確認ごと) に 1 つ起動する |
 
 Linux ゲストには、`tweezers.exe` が SSH で直接つなぎます。接続は、呼び出しごと (`vm_wait` では確認ごと) に開いて閉じます。
 
 チェックポイントの一覧と VM の情報は、ほかの操作の終わりを待たないように、画面と入力用のプロセスで読みます。
 
-`tweezers-worker.exe` が途中で終了した場合は、次の呼び出しで起動し直します。画面と入力の操作は 1 つずつ、電源、チェックポイント、構成の操作も 1 つずつ行います。`vm_exec` と転送は、合わせて VM ごとに 1 つずつ実行します。
+`tweezers-worker.exe` が途中で終了した場合は、次の呼び出しで起動し直します。画面と入力の操作は 1 つずつ、電源、チェックポイント、構成の操作と、VM の作成と削除も 1 つずつ行います。`vm_exec` と転送は、合わせて VM ごとに 1 つずつ実行します。
 
 `tweezers-worker.exe` の応答を待つ時間の上限は、順番が来てから計ります。上限に達すると、`tweezers-worker.exe` を止めてエラーを返します。
 
@@ -351,6 +384,8 @@ Table: detail の内容
 | `vm_dvd` | 操作、ドライブの ID、接続する ISO のパス |
 | `vm_configure` | 変える前と後の、仮想プロセッサの数とメモリの値 |
 | `vm_network` | アダプターの ID と、変える前と後の仮想スイッチの ID |
+| `vm_create` | 元のテンプレートか ISO、世代、セキュア ブート、TPM、仮想プロセッサの数、メモリ、仮想スイッチの名前。終わると、VM の ID と置き場所を書いた行をもう 1 行書く |
+| `vm_delete` | 終わると、アカウントを削除したかと、残ったファイルの場所を書いた行をもう 1 行書く |
 | `vm_exec` | スクリプトのバイト数。`sudo` を指定した場合は `sudo` |
 | `vm_copy_to`、`vm_copy_from` | ホストとゲストのパス、置き換えの指定。終わると、大きさを加えた行をもう 1 行書く |
 | `vm_operation_status`、`vm_operation_cancel` | 調べるか中止する処理の番号。番号が見つからない場合は `unknown operation` |
@@ -383,7 +418,8 @@ Table: 検証済みの範囲
 | エージェントへの登録 | 検証済 | [利用ガイド](user-guide.md#検証済みの範囲) を参照 |
 | `session`、`tools`、`call` | 検証済 | [MCP を登録できないエージェントからの利用](cli-without-mcp.md#検証済みの範囲) を参照 |
 | ツールによる VM の操作 | 検証済 | [ツール リファレンス](tools.md#検証済みの範囲) を参照 |
-| `doctor` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows と Linux のゲスト、第 2 世代) |
+| `doctor` | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Windows と Linux のゲスト、第 2 世代)。`--allow-create` では、読み取り専用でないテンプレートと、VM のないフォルダーの警告も確認 |
+| 作成の許可のオプションと、`credential set --template` | 検証済 | 自動テストと実機 (同じホスト) |
 | Linux の VM での `credential`: `--password-stdin`、`--key`、`--host-key`、Hyper-V ソケットとネットワークでのサーバーの鍵の登録、鍵の不一致 | 検証済 | 自動テストと実機 (Windows 11 ホスト、昇格なし。Debian 13、Ubuntu 26.04、第 2 世代) |
 | `credential set` の画面でのパスフレーズの入力と、サーバーの鍵の確認の質問、`--address` での接続先の登録 | 未検証 | 鍵の読み込み、答えによる動作の違い、接続先の順番は自動テストで確認 |
 
@@ -392,6 +428,6 @@ Table: 検証済みの範囲
 - Windows x64 のホスト専用です。
 - 実行するユーザーは、Hyper-V Administrators か Administrators に入っている必要があります。
 - `tweezers.exe` と `tweezers-worker.exe` は、同じリリースのものを使います。通信の形式が異なる場合は、エラーになります。
-- 転送は、昇格したプロセスでは使えません。
+- 転送と、VM の作成と削除は、昇格したプロセスでは使えません。
 - `register` の `claude` は、`"` を含む VM の名前を出力できません。PowerShell が正しく渡せないためです。VM の ID を指定してください。
 - 操作ログを日付や大きさで切り替える機能はありません。

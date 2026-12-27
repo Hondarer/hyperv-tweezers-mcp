@@ -221,7 +221,7 @@ func TestScreenshot(t *testing.T) {
 		if fields := ScreenFields(tool.Name); fields != nil && (tool.OutputSchema != nil || !slices.Contains(fields, "screen_error")) {
 			t.Errorf("%s: %q, %v", tool.Name, fields, tool.OutputSchema)
 		}
-		open := slices.Contains([]string{"vm_type", "vm_key", "vm_mouse", "vm_exec", "vm_network"}, tool.Name)
+		open := slices.Contains([]string{"vm_type", "vm_key", "vm_mouse", "vm_exec", "vm_network", "vm_create"}, tool.Name)
 		if got := tool.Annotations.OpenWorldHint; got == nil || *got != open {
 			t.Errorf("%s: openWorldHint %v, want %v", tool.Name, got, open)
 		}
@@ -240,6 +240,7 @@ func TestHideDisabledTools(t *testing.T) {
 		"power":          {policy.Policy{AllowPower: policy.Actions{Names: []string{"start", "shutdown"}}}, always + " vm_operation_status vm_power"},
 		"list":           {policy.Policy{AllowCheckpoint: policy.Actions{Names: []string{"list"}}}, always + " vm_checkpoint_list"},
 		"one checkpoint": {policy.Policy{AllowCheckpoint: policy.Actions{Names: []string{"apply"}}}, always + " vm_checkpoint_apply vm_operation_status"},
+		"create":         {policy.Policy{AllowCreate: true}, always + " vm_create vm_delete vm_operation_status"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.p.AllowVMs = []string{"lab"}

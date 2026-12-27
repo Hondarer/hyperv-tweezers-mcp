@@ -62,7 +62,10 @@ func final(err error) bool {
 }
 
 var (
-	errStoredKey   = errors.New("the stored private key cannot be read; the user has to store the account again")
+	errStoredKey = errors.New("the stored private key cannot be read; the user has to store the account again")
+	// It can be a guest that is still starting, so vm_wait goes on.
+	errNoSocket = errors.New("this Linux guest does not offer SSH over a Hyper-V socket, or not yet. The account of a template is used only there, because the key of a new SSH server is not known. " +
+		"If the guest has started, the user has to set up the socket in the template (see tweezers_help linux), or store an account for this VM with: tweezers credential set VM")
 	errUnreachable = errors.New("no SSH server of this guest answered. Check that it runs and that its firewall lets port 22 through. " +
 		"If the address of the guest is not found, the user can store it with tweezers credential set --address, or set up the Hyper-V socket (see tweezers_help linux)")
 )
@@ -166,6 +169,9 @@ func (g *Guests) signIn(ctx context.Context, vm worker.VM, c cred.Credential) (*
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if c.Shared {
+		return nil, errNoSocket
 	}
 	if c.HostKey == "" {
 		return nil, errNoHostKey

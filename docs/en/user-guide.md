@@ -12,6 +12,7 @@ For choosing permissions and handling accounts, see the [Operations Guide](opera
 - [Requirements](#requirements)
 - [Getting the executables](#getting-the-executables)
 - [Storing a guest account](#storing-a-guest-account)
+- [Preparing the creation of VMs](#preparing-the-creation-of-vms)
 - [Registering with an agent](#registering-with-an-agent)
 - [Checking the setup](#checking-the-setup)
 - [Usage](#usage)
@@ -132,6 +133,61 @@ CodeBlock: Storing the account of a Linux VM (with a password and with a private
 
 > [!IMPORTANT]
 > Run this command yourself. Do not write the password in the conversation with the agent.
+
+## Preparing the creation of VMs
+
+This is needed only if the agent shall create new VMs. They can be created from two kinds of sources.
+
+Table: Sources of VMs
+
+| Source | Features | Preparation |
+| --- | --- | --- |
+| Template | A disk with an operating system. The VM is ready after some tens of seconds | A generalized disk with an operating system, and a stored account |
+| ISO file | Installation medium of an operating system. The agent operates the screen to install it | A folder with the ISO file |
+
+In both cases, add `--allow-create` to the registration.
+
+```shell
+tweezers register --agent claude --allow-create --allow-template win11-clean=C:\templates\win11-clean.vhdx --allow-power --allow-exec
+```
+
+CodeBlock: Example of a registration that permits the creation from a template
+
+To create VMs from an ISO file, use `--allow-iso DIR` instead of `--allow-template`. `--allow-input` and `--allow-power` are needed too, so that the agent can operate the screen. For choosing the limits and for what to watch, see the [Operations Guide](operations.md#when-creating-vms-is-permitted); for the options, see the [Reference](reference.md#permitting-the-creation-of-vms).
+
+### Preparing a template
+
+1. Create a VM, and install the operating system and the programs that are needed. A VM that `vm_create` created from an ISO file can be used too.
+2. Generalize it as described below, and shut it down. This removes what must differ between computers, so that the disk can be copied.
+3. Delete its checkpoints, if there are any, and copy the `.vhdx` file to a folder made for templates.
+4. Make the copy read-only.
+5. Store an account that can sign in to the VMs of this template.
+
+```powershell
+Copy-Item 'C:\path\to\vm\disk.vhdx' C:\templates\win11-clean.vhdx
+Set-ItemProperty C:\templates\win11-clean.vhdx IsReadOnly $true
+C:\path\to\tweezers.exe credential set --template win11-clean
+```
+
+CodeBlock: Copying the template and storing its account
+
+In Windows, run `sysprep` in PowerShell opened as administrator. In the answer file, write a local account that can sign in to the created VMs, and the settings that skip the screens of the first setup. Without them, a created VM stops at these screens, and `vm_exec` cannot be used.
+
+```powershell
+& "$env:SystemRoot\System32\Sysprep\sysprep.exe" /generalize /oobe /shutdown /mode:vm /unattend:C:\Windows\Temp\unattend.xml
+```
+
+CodeBlock: Generalizing Windows
+
+- Turn off drive encryption (BitLocker, device encryption) first. In a VM with a virtual TPM, it can start by itself during the installation. Turn it off with `Disable-BitLocker C:`, and wait until `VolumeStatus` of `Get-BitLockerVolume C:` is `FullyDecrypted`.
+- The password in the answer file stays in the original file that was given to `sysprep`. It is copied to every VM of the template, so delete the file with the first script after a VM is created.
+- Windows can restart during the first start of a created VM. Even while the screens of the first setup are shown, `exec` of `vm_wait` can be reached and `vm_exec` can be used. For work that needs the desktop, have the agent check the screen with `vm_screenshot` too.
+
+In Linux, prepare the following.
+
+- [Set up a Hyper-V socket](operations.md#setting-up-a-hyper-v-socket). The account of a template is used only there.
+- Empty `/etc/machine-id`. The next start creates a value for each VM.
+- If the keys of the SSH server (`/etc/ssh/ssh_host_*`) stay, they are the same in all VMs. To give each VM its own, delete them, and add a setting that runs `ssh-keygen -A` at each start. Debian does not create deleted keys again by itself. Without keys, the SSH server does not start, and `vm_exec` cannot be used.
 
 ## Registering with an agent
 
@@ -271,6 +327,7 @@ Table: Examples of instructions
 | Find out the version of the operating system and the free space of the VM | `vm_exec` |
 | Copy this installer to the VM, run it, and bring back the log | `vm_copy_to`, `vm_exec`, `vm_copy_from` |
 | Set the memory to 2 GB and check that the VM starts | `vm_configure`, `vm_power`, `vm_wait` |
+| Create a new VM from the template, try it there, and delete the VM when you are done | `vm_create`, `vm_power`, `vm_wait`, `vm_exec`, `vm_delete` |
 | Create a checkpoint, try it, and go back when you are done | `vm_checkpoint_create`, `vm_power`, `vm_checkpoint_apply` |
 
 - **Leave to `vm_exec` what a command can do**: the output comes back as text, which is more reliable than reading a screen.
@@ -314,6 +371,12 @@ Table: Symptoms and remedies
 | `the VM is paused` | Have the agent resume it with `resume` of `vm_power`. This needs `--allow-power` |
 | `file transfer is disabled when elevated` | Join Hyper-V Administrators and use it without elevation ([Requirements](#requirements)) |
 | `the user must also allow the current switch` | Permit the virtual switch of the present connection with `--allow-switch` too |
+| `the file of this template is not read-only` | [Make the file of the template read-only](#preparing-a-template), or have the agent set `disk_mode` to `full` |
+| `the file of this template cannot be opened` | Check that the file exists, and that no VM that uses this disk directly is running |
+| `this host is not prepared for virtual TPMs` | In Hyper-V Manager, open the settings of any VM of generation 2, and enable the Trusted Platform Module once |
+| `creating and deleting VMs is disabled when elevated` | Join Hyper-V Administrators and use it without elevation ([Requirements](#requirements)) |
+| `this Linux guest does not offer SSH over a Hyper-V socket, or not yet` | Wait until the guest has started. If the error stays, [set up a Hyper-V socket](operations.md#setting-up-a-hyper-v-socket) in the template, or store an account for the VM |
+| A VM created from an ISO file of Windows does not start from it | Have the agent press a key a few times right after the start. An ISO file of Windows starts only if a key is pressed within a few seconds |
 
 ## Verified scope
 

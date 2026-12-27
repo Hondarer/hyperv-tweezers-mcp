@@ -17,6 +17,7 @@ It runs on Windows x64 hosts only and operates only VMs on the same host. This p
 - **Commands and files**: `vm_exec` runs a script, in PowerShell in a Windows guest and in bash or sh in a Linux guest, and returns the output as text. `vm_copy_to` and `vm_copy_from` copy files. In Windows this uses PowerShell Direct, which needs no network. In Linux it uses the SSH server of the guest, over a Hyper-V socket or the network.
 - **Waits for you**: `vm_wait` waits until a VM has started, restarted or can run commands, and `vm_screenshot` until the screen changes.
 - **A way back**: with checkpoints, an agent can try something and return the VM to its earlier state.
+- **New VMs when you permit it**: an agent can create a VM from your template or an ISO file, work in it, and delete it with its disks.
 - **Permits only what you choose**: only the VMs that you name can be used, and by default they can only be viewed.
 - **Explains itself**: `tweezers_help` gives the agent procedures and limits by topic.
 - **Works without MCP too**: an agent that can only run shell commands uses the same tools through a session that you start.
@@ -41,6 +42,7 @@ Table: Tools
 | `vm_dvd` | Insert or eject an ISO file |
 | `vm_configure` | Change the number of virtual processors and the memory |
 | `vm_network` | Connect a network adapter to a virtual switch or disconnect it |
+| `vm_create`, `vm_delete` | Create a VM from a template or an ISO file, or delete a VM that `tweezers` created |
 | `vm_exec` | Run a script, PowerShell in a Windows guest and a shell script in a Linux guest, and return its output |
 | `vm_copy_to`, `vm_copy_from` | Copy a file to or from a guest |
 | `vm_operation_status`, `vm_operation_cancel` | Get the result of an operation that takes longer than 50 seconds, or stop such a script or copy |
@@ -97,6 +99,7 @@ An agent that can accept UAC prompts has administrator rights in the VM. Use VMs
 - By default the VMs can only be viewed. `--allow-input`, `--allow-power`, `--allow-checkpoint` and `--allow-exec` each permit one group of tools. `--allow-power=start,shutdown` and `--allow-checkpoint=list,create` permit only some of the actions.
 - Copying files, ISO files and changes of the configuration are permitted by folder (`--allow-copy-to`, `--allow-copy-from`, `--allow-iso`), by virtual switch (`--allow-switch`) and up to a limit (`--max-cpu`, `--max-memory`). `--allow-copy-to` is close to `--allow-exec`: a file placed in a startup folder can run as a program.
 - Only checkpoints that `tweezers` created can be deleted. Applying any checkpoint loses the current state of the VM.
+- `--allow-create` permits creating VMs, within limits for their number and size, and using and deleting the VMs that `tweezers` created, also those of another server or session. Other VMs cannot be deleted.
 - `--audit-log FILE` records each tool call as JSON Lines. Typed text, scripts and the contents of copied files are not recorded, only their length.
 - If the stored account of a Linux guest may use `sudo`, an agent with `--allow-exec` can run scripts as root too.
 - Programs that run as you on the host can read the stored accounts. Use accounts that are valid only in the test VM.
@@ -127,6 +130,7 @@ Windows x64 のホスト専用で、同じホストの VM だけを扱います�
 - **コマンド実行とファイル転送**: `vm_exec` が Windows ゲストで PowerShell、Linux ゲストで bash か sh のスクリプトを実行し、出力を文字で返します。`vm_copy_to` と `vm_copy_from` がファイルをコピーします。Windows では PowerShell Direct を使うため、ネットワークは要りません。Linux では、ゲストの SSH のサーバーに、Hyper-V ソケットかネットワークでつなぎます。
 - **待つことを任せられる**: `vm_wait` が、VM の起動や再起動の完了と、コマンドを実行できる状態を待ちます。`vm_screenshot` は、画面の変化を待てます。
 - **元に戻せる**: チェックポイントを使い、試したあとで VM を前の状態に戻せます。
+- **許可すれば VM も作れる**: 用意したテンプレートか ISO から VM を作り、その中で作業し、終わったらディスクごと削除できます。
 - **選んだことだけを許可**: 指定した VM だけを使え、既定では画面を見ることしかできません。
 - **使い方を自分で案内**: `tweezers_help` が、手順と制限を話題ごとにエージェントへ伝えます。
 - **MCP なしでも使える**: シェルのコマンドしか使えないエージェントも、利用者が開始したセッションを通じて同じツールを使えます。
@@ -151,6 +155,7 @@ Table: ツール
 | `vm_dvd` | ISO ファイルを接続し、取り外す |
 | `vm_configure` | 仮想プロセッサの数とメモリを変える |
 | `vm_network` | ネットワーク アダプターを仮想スイッチに接続し、切り離す |
+| `vm_create`、`vm_delete` | テンプレートか ISO から VM を作る。`tweezers` が作った VM を削除する |
 | `vm_exec` | Windows ゲストでは PowerShell、Linux ゲストではシェルのスクリプトを実行し、出力を返す |
 | `vm_copy_to`、`vm_copy_from` | ゲストとの間でファイルをコピーする |
 | `vm_operation_status`、`vm_operation_cancel` | 50 秒を超える処理の結果を受け取る。そのスクリプトか転送を中止する |
@@ -207,6 +212,7 @@ UAC のプロンプトを承認できるエージェントは、VM の管理者�
 - 既定では、画面を見ることしかできません。`--allow-input`、`--allow-power`、`--allow-checkpoint`、`--allow-exec` が、それぞれ 1 群のツールを許可します。`--allow-power=start,shutdown` や `--allow-checkpoint=list,create` のように、一部の操作だけを許可することもできます。
 - ファイルの転送、ISO、構成の変更は、フォルダー (`--allow-copy-to`、`--allow-copy-from`、`--allow-iso`)、仮想スイッチ (`--allow-switch`)、上限 (`--max-cpu`、`--max-memory`) で許可します。`--allow-copy-to` は `--allow-exec` に近い許可です。スタートアップのフォルダーに置いたファイルは、プログラムとして実行される場合があります。
 - 削除できるのは、`tweezers` が作ったチェックポイントだけです。どのチェックポイントでも、適用すると VM の現在の状態は失われます。
+- `--allow-create` は、台数と大きさの上限の中での VM の作成と、`tweezers` が作った VM の使用と削除を許可します。別のサーバーやセッションが作った VM も含みます。ほかの VM は削除できません。
 - `--audit-log FILE` を付けると、ツールの呼び出しを JSON Lines で記録します。入力した文字列、スクリプト、転送したファイルの内容は記録せず、長さだけを残します。
 - Linux ゲストで `sudo` を使えるアカウントを登録すると、`--allow-exec` を許可したエージェントは、管理者としても実行できます。
 - ホスト上で同じユーザーとして動くプログラムは、保存したアカウントを読めます。テスト用の VM でだけ有効なアカウントを使ってください。

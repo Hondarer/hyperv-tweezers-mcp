@@ -21,7 +21,9 @@ import (
 
 const credentialSynopsis = `usage: tweezers credential set [--user NAME] [--password-stdin] [--key FILE]
                                [--address HOST] [--host-key FINGERPRINT] VM
+       tweezers credential set [--user NAME] [--password-stdin] [--key FILE] --template NAME
        tweezers credential delete VM
+       tweezers credential delete --template NAME
        tweezers credential list
 `
 
@@ -29,15 +31,18 @@ const credentialAbout = `
 Stores the guest account that vm_exec and the file copies use, in Windows Credential Manager.
 VM is a name or an ID. For a Linux guest, run set while the VM runs: it also stores the key of the
 SSH server, so that the password never goes to another computer.
+The account of a template is used by all VMs that vm_create makes from it. A Linux guest must then
+offer SSH over a Hyper-V socket; for the network, store an account for each VM.
 
 commands:
   set     store the account of a VM; asks for what is not given
-  delete  delete the account of a VM
-  list    list the VMs, the user names, how to sign in and the stored addresses
+  delete  delete the account of a VM or a template
+  list    list the VMs and templates, the user names, how to sign in and the stored addresses
 
 options of set:
   --user NAME       user name in the VM
   --password-stdin  read the password from the first line of standard input (needs --user)
+  --template NAME   the name of --allow-template instead of a VM; also for delete
 
 options of set for a Linux guest:
   --key FILE              sign in with this private key; the password is then only for sudo
@@ -58,8 +63,10 @@ func credentialMain(args []string, stdout, stderr io.Writer) int {
 			err = flag.ErrHelp
 		case args[0] == "set":
 			err = credentialSet(rest, stderr)
-		case args[0] == "delete" && len(rest) != 1:
-			err = usageError("delete needs exactly one VM")
+		case args[0] == "delete" && len(rest) == 2 && rest[0] == "--template":
+			err = credentialDeleteTemplate(rest[1])
+		case args[0] == "delete" && (len(rest) != 1 || strings.HasPrefix(rest[0], "--template")):
+			err = usageError("delete needs exactly one VM, or --template and a name")
 		case args[0] == "delete":
 			err = credentialDelete(rest[0])
 		case args[0] == "list" && len(rest) != 0:
@@ -92,8 +99,8 @@ func (e usageError) Error() string { return string(e) }
 
 // setOptions is the command line of credential set.
 type setOptions struct {
-	vm, user, key, address, hostKey string
-	fromStdin                       bool
+	vm, template, user, key, address, hostKey string
+	fromStdin                                 bool
 }
 
 func setFlags() (*flag.FlagSet, *setOptions) {
@@ -101,6 +108,7 @@ func setFlags() (*flag.FlagSet, *setOptions) {
 	fs := flag.NewFlagSet("credential set", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.user, "user", "", "")
+	fs.StringVar(&o.template, "template", "", "")
 	fs.StringVar(&o.key, "key", "", "")
 	fs.StringVar(&o.address, "address", "", "")
 	fs.StringVar(&o.hostKey, "host-key", "", "")
@@ -115,8 +123,14 @@ func parseSet(args []string) (*setOptions, error) {
 		return o, err
 	case err != nil:
 		return o, usageError("an option is unknown or has no valid value")
-	case fs.NArg() != 1:
-		return o, usageError("set needs exactly one VM, after the options")
+	case o.template != "" && fs.NArg() != 0:
+		return o, usageError("give either --template or a VM")
+	case o.template != "" && !policy.IsTemplateName(o.template):
+		return o, usageError("--template needs the name of a template, not its file")
+	case o.template != "" && (o.address != "" || o.hostKey != ""):
+		return o, usageError("--address and --host-key are not for templates: each VM has its own")
+	case o.template == "" && fs.NArg() != 1:
+		return o, usageError("set needs exactly one VM, after the options, or --template")
 	case o.fromStdin && o.user == "":
 		return o, usageError("--password-stdin needs --user")
 	case o.hostKey != "" && !strings.HasPrefix(o.hostKey, "SHA256:"):
@@ -150,36 +164,12 @@ func credentialSet(args []string, stderr io.Writer) error {
 		}
 	}
 	in := bufio.NewReader(os.Stdin)
-	client, vm, err := findVM(o.vm)
-	if err != nil {
+	note := ""
+	if o.template != "" {
+		c.VMID, c.VMName = cred.TemplateID(o.template), o.template
+	} else if note, err = chooseVM(o, &c, in, console, stderr); err != nil {
 		return err
 	}
-	defer client.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	res, err := client.Call(ctx, worker.Request{Op: "status", VM: vm.ID})
-	if err != nil {
-		return err
-	}
-	if res.Status == nil {
-		return errors.New("the worker returned no VM state")
-	}
-	ask := func() (guest.HostKey, error) {
-		return (&guest.Guests{Worker: client}).HostKey(ctx, vm, o.address)
-	}
-	confirm := func(fingerprint string) bool {
-		if !console {
-			return false
-		}
-		fmt.Fprintf(stderr, "The SSH server of the VM showed the key %s\nCompare it with the output of this command in the VM: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\nIs it the same key? [y/N] ", fingerprint)
-		line, _ := in.ReadString('\n')
-		return strings.EqualFold(strings.TrimSpace(line), "y")
-	}
-	hostKey, note, err := serverKey(*res.Status, o, ask, confirm)
-	if err != nil {
-		return err
-	}
-	c.VMID, c.VMName, c.SSH = vm.ID, vm.Name, cred.SSH{HostKey: hostKey, Address: o.address}
 
 	if c.User == "" {
 		fmt.Fprint(stderr, "User name in the VM: ")
@@ -213,6 +203,41 @@ func credentialSet(args []string, stderr io.Writer) error {
 		fmt.Fprintln(stderr, note)
 	}
 	return nil
+}
+
+// chooseVM finds the VM of o and puts it into c, with the key of its SSH server. note is what to tell the user.
+func chooseVM(o *setOptions, c *cred.Credential, in *bufio.Reader, console bool, stderr io.Writer) (note string, err error) {
+	client, vm, err := findVM(o.vm)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	res, err := client.Call(ctx, worker.Request{Op: "status", VM: vm.ID})
+	if err != nil {
+		return "", err
+	}
+	if res.Status == nil {
+		return "", errors.New("the worker returned no VM state")
+	}
+	ask := func() (guest.HostKey, error) {
+		return (&guest.Guests{Worker: client}).HostKey(ctx, vm, o.address)
+	}
+	confirm := func(fingerprint string) bool {
+		if !console {
+			return false
+		}
+		fmt.Fprintf(stderr, "The SSH server of the VM showed the key %s\nCompare it with the output of this command in the VM: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\nIs it the same key? [y/N] ", fingerprint)
+		line, _ := in.ReadString('\n')
+		return strings.EqualFold(strings.TrimSpace(line), "y")
+	}
+	hostKey, note, err := serverKey(*res.Status, o, ask, confirm)
+	if err != nil {
+		return "", err
+	}
+	c.VMID, c.VMName, c.SSH = vm.ID, vm.Name, cred.SSH{HostKey: hostKey, Address: o.address}
+	return note, nil
 }
 
 func readSecret(prompt string, stderr io.Writer) (string, error) {
@@ -285,7 +310,7 @@ func credentialDelete(nameOrID string) error {
 	}
 	var found []cred.Credential
 	for _, c := range list {
-		if policy.Means(nameOrID, worker.VM{ID: c.VMID, Name: c.VMName}) {
+		if !c.IsTemplate() && policy.Means(nameOrID, worker.VM{ID: c.VMID, Name: c.VMName}) {
 			found = append(found, c)
 		}
 	}
@@ -296,6 +321,17 @@ func credentialDelete(nameOrID string) error {
 		return cred.Delete(found[0].VMID)
 	}
 	return fmt.Errorf("%d entries have this name; use the ID from credential list", len(found))
+}
+
+func credentialDeleteTemplate(name string) error {
+	if !policy.IsTemplateName(name) {
+		return usageError("--template needs the name of a template, not its file")
+	}
+	err := cred.Delete(cred.TemplateID(name))
+	if errors.Is(err, cred.ErrNotFound) {
+		return errors.New("no account is stored for this template")
+	}
+	return err
 }
 
 func credentialList(stdout io.Writer) error {

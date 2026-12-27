@@ -155,6 +155,10 @@ func TestSchemasMatchTheTools(t *testing.T) {
 	d, h, _ := deviceDeps()
 	iso := testISO(t, t.TempDir())
 	d.Policy.ISO = []string{filepath.Dir(iso)}
+	c, _ := createDeps(t)
+	d.Policy.AllowCreate, d.Policy.Templates, d.Policy.MaxVMs = true, c.Policy.Templates, 9
+	h.create = c.Worker.(*createHost)
+	d.Manage = h.create
 	h.info.DVDs = []worker.DVD{{ID: "dvd", Path: iso}}
 	d.Ready = func(context.Context, worker.VM) (bool, error) { return false, nil }
 	cs := connect(t, d)
@@ -176,6 +180,7 @@ func TestSchemasMatchTheTools(t *testing.T) {
 	base := map[string]map[string]any{
 		"vm_type": {"vm": "lab", "text": "a"}, "vm_key": {"vm": "lab", "key": "a"}, "vm_mouse": {"vm": "lab", "x": 1, "y": 1, "action": "click", "scroll": 1},
 		"vm_power": {"vm": "lab", "action": "start"}, "tweezers_help": {},
+		"vm_create": {"name": "new", "template": "Win"},
 	}
 	var enums []string
 	for _, tool := range tools {
@@ -186,7 +191,9 @@ func TestSchemasMatchTheTools(t *testing.T) {
 			enums = append(enums, tool.Name+"."+name)
 			for _, value := range p.Enum {
 				args := map[string]any{name: value}
-				if strings.HasPrefix(tool.Name, "vm_") {
+				if tool.Name == "vm_create" {
+					h.create.vms = nil
+				} else if strings.HasPrefix(tool.Name, "vm_") {
 					args["vm"] = "lab"
 				}
 				h.state = "running"
@@ -224,7 +231,7 @@ func TestSchemasMatchTheTools(t *testing.T) {
 		}
 	}
 	slices.Sort(enums)
-	if want := []string{"tweezers_help.topic", "vm_configure.memory_mode", "vm_dvd.action", "vm_key.layout", "vm_mouse.action", "vm_network.action", "vm_power.action", "vm_type.layout", "vm_wait.until"}; !slices.Equal(enums, want) {
+	if want := []string{"tweezers_help.topic", "vm_configure.memory_mode", "vm_create.disk_mode", "vm_create.secure_boot", "vm_dvd.action", "vm_key.layout", "vm_mouse.action", "vm_network.action", "vm_power.action", "vm_type.layout", "vm_wait.until"}; !slices.Equal(enums, want) {
 		t.Errorf("enums: %q", enums)
 	}
 }

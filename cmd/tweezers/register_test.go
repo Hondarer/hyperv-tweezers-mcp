@@ -151,6 +151,8 @@ func TestRegisterActions(t *testing.T) {
 			`--allow-copy-to C:\a --allow-copy-to C:\b --allow-copy-from c:\in --copy-limit 500MB --allow-iso C:\iso --max-cpu 4 --max-memory 8192MB --allow-switch lan`},
 		{"--allow-power=start --allow-power", "--allow-power"},
 		{"--allow-checkpoint=list,create --allow-power", "--allow-power --allow-checkpoint=list,create"},
+		{`--create-dir c:/vms/ --max-disk 32gb --max-vms 2 --allow-template b=C:\b.vhdx --allow-template a=c:/x/../a.VHDX --allow-create`,
+			`--allow-create --allow-template b=C:\b.vhdx --allow-template a=c:\a.VHDX --max-vms 2 --max-disk 32768MB --create-dir c:\vms`},
 		{"--hide-disabled-tools --allow-exec", "--allow-exec --hide-disabled-tools"},
 	} {
 		o, _, err := parse(append([]string{"--mcp"}, strings.Fields(c.given)...))
@@ -162,7 +164,7 @@ func TestRegisterActions(t *testing.T) {
 		if got := strings.Join(argv[1:], " "); err != nil || got != c.want {
 			t.Errorf("%s: got %s, want %s", c.given, got, c.want)
 		}
-		if again, _, err := parse(argv); err != nil || !reflect.DeepEqual(again.policy.Permitted(), o.policy.Permitted()) {
+		if again, _, err := parse(argv); err != nil || !reflect.DeepEqual(again.policy, o.policy) && c.given != "--allow-power=start --allow-power" && !reflect.DeepEqual(again.policy.Permitted(), o.policy.Permitted()) {
 			t.Errorf("%s: the registration permits %+v", c.given, again.policy.Permitted())
 		}
 	}

@@ -290,6 +290,8 @@ func TestSignIn(t *testing.T) {
 	named.Address = "guest.example"
 	wrong := stored
 	wrong.Password = "wrong"
+	shared := account
+	shared.Shared = true
 	rsaServer := newLinux(t)
 	for _, tt := range []struct {
 		name     string
@@ -304,6 +306,8 @@ func TestSignIn(t *testing.T) {
 		{"Hyper-V socket", account, good, nil, nil, nil, 1, false},
 		{"Hyper-V socket, wrong password", wrong, good, map[string]*linux{"192.0.2.1": good}, nil, errRefused, 1, true},
 		{"no stored key", account, nil, map[string]*linux{"192.0.2.1": good}, nil, errNoHostKey, 0, true},
+		{"template, no socket yet", shared, nil, map[string]*linux{"192.0.2.1": good}, nil, errNoSocket, 0, false},
+		{"template, Hyper-V socket", shared, good, nil, nil, nil, 1, false},
 		{"order", named, nil, map[string]*linux{"2001:db8::1": good}, []string{"guest.example", "192.0.2.1", "192.0.2.2", "2001:db8::1"}, nil, 1, false},
 		{"another computer has the address", stored, nil, map[string]*linux{"192.0.2.1": other, "192.0.2.2": good}, []string{"192.0.2.1", "192.0.2.2"}, nil, 1, false},
 		{"only another computer", stored, nil, map[string]*linux{"192.0.2.1": other}, []string{"192.0.2.1", "192.0.2.2", "2001:db8::1"}, errHostKey, 0, true},

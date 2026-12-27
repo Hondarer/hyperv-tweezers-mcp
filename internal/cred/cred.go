@@ -33,12 +33,35 @@ type Credential struct {
 	SSH
 	Key    []byte // private key in the format of OpenSSH, without the text around it
 	HasKey bool   // set by Get and List
+	// Shared tells that For found no account of the VM and returned that of its template.
+	Shared bool
 }
 
 // SSH is what a Linux guest needs besides the account.
 type SSH struct {
 	HostKey string `json:"host_key,omitempty"` // public key of the server, as in authorized_keys
 	Address string `json:"address,omitempty"`  // IP address or host name that the user gave
+}
+
+// TemplateID returns the VMID for the account of a template, which the VMs that were created from it use. It cannot be
+// the ID of a VM.
+func TemplateID(name string) string { return templatePrefix + strings.ToLower(name) }
+
+// IsTemplate reports whether the entry is the account of a template.
+func (c Credential) IsTemplate() bool { return strings.HasPrefix(c.VMID, templatePrefix) }
+
+const templatePrefix = "template:"
+
+// For returns the credential of the VM, or else that of the template it was created from, or ErrNotFound.
+func For(vmID, template string) (Credential, error) {
+	c, err := Get(vmID)
+	if template != "" && errors.Is(err, ErrNotFound) {
+		c, err = Get(TemplateID(template))
+		// The caller connects to the VM with this ID. HostKey stays empty: another computer may have the address of a
+		// new VM, so that a Linux guest is only reached over the Hyper-V socket.
+		c.VMID, c.SSH, c.Shared = vmID, SSH{}, true
+	}
+	return c, err
 }
 
 // credential is CREDENTIALW.

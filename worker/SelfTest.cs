@@ -163,6 +163,25 @@ internal static class SelfTest
                 && HyperV.Created(before, [], ["a", "b", "c"]) is null && HyperV.Created(before, ["b", "c"], ["a", "b", "c"]) is null
                 && HyperV.Created(before, ["a"], ["a"]) is null;
         });
+        ok &= Check("marks of created VMs", () =>
+        {
+            const string id = "0cf90289-2a83-40cf-a4ff-a6897207cf17";
+            string mark = HyperV.FinishedMark(id, "folder", "win11");
+            return mark == $"Created by tweezers {id}\nFolder: folder\nTemplate: win11"
+                && HyperV.MarkIn(["my secret\r\n" + mark.Replace("\n", "\r\n") + "\r\nanother secret"]) == mark
+                && HyperV.MarkIn([HyperV.FinishedMark(id, "folder", null)]) == $"Created by tweezers {id}\nFolder: folder"
+                && HyperV.MarkIn([HyperV.UnfinishedMark("folder")]) == "Creating by tweezers folder"
+                && HyperV.MarkIn(["my secret", ""]) is null && HyperV.MarkIn([]) is null
+                && HyperV.SameFolder(@"D:\VMs\a\", @"d:\vms\A") && !HyperV.SameFolder(@"D:\VMs\a", @"D:\VMs\b")
+                && HyperV.SecureBootTemplate("windows") != HyperV.SecureBootTemplate("linux") && Refused(() => HyperV.SecureBootTemplate("other"));
+        });
+        ok &= Check("stage 5 JSON", () =>
+        {
+            var r = JsonSerializer.Deserialize("""{"op":"create","create":{"name":"a","folder":"f","source":"s","fullCopy":true,"generation":2,"secureBoot":"linux","tpm":true,"cpu":2,"memoryMb":4096}}""", ProtocolJson.Default.Request);
+            var line = JsonSerializer.Serialize(new Response { Created = "id", Host = new HostInfo { DiskFolder = "d", Tpm = true } }, ProtocolJson.Default.Response);
+            return r is { Op: "create", Create: { Name: "a", Folder: "f", Source: "s", FullCopy: true, Iso: null, Generation: 2, SecureBoot: "linux", Tpm: true, Cpu: 2, MemoryMb: 4096 } }
+                && line.Contains("\"created\":\"id\"") && line.Contains("\"host\":{\"diskFolder\":\"d\",\"tpm\":true}");
+        });
         ok &= Check("WMI association", () =>
         {
             // The job that creates a checkpoint is asked in this way what it affected.

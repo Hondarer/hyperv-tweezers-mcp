@@ -86,7 +86,7 @@ func sessionMain(args []string, stdout, stderr io.Writer) int {
 	default:
 		return usage(fmt.Sprintf("unknown command %q; use start, status, list or stop", command))
 	}
-	switch err := fs.Parse(args[1:]); {
+	switch err := o.read(fs, args[1:]); {
 	case errors.Is(err, flag.ErrHelp):
 		_, _, fs := startFlags()
 		fmt.Fprint(stdout, sessionSynopsis, sessionAbout)
@@ -159,7 +159,9 @@ func startSession(o options, name string, stdout io.Writer) error {
 // describe tells the user what the session allows.
 func describe(w io.Writer, s session.State) {
 	fmt.Fprintf(w, "Session %q is running. An agent can use it with \"tweezers tools\" and \"tweezers call\".\n", s.Name)
-	if len(s.AllowedVMs) == 0 {
+	if len(s.AllowedVMs) == 0 && s.Permitted.Create {
+		fmt.Fprintln(w, "  VMs:        only those that tweezers created")
+	} else if len(s.AllowedVMs) == 0 {
 		fmt.Fprintln(w, "  VMs:        none; no VM can be used without --allow-vm")
 	} else {
 		fmt.Fprintf(w, "  VMs:        %s\n", strings.Join(s.AllowedVMs, ", "))
@@ -183,13 +185,16 @@ func describe(w io.Writer, s session.State) {
 	if s.Permitted.MaxMemoryMB != 0 {
 		permitted += fmt.Sprintf(", up to %d MB of memory", s.Permitted.MaxMemoryMB)
 	}
+	if s.Permitted.Create {
+		permitted += fmt.Sprintf(", create and delete VMs (up to %d at a time)", s.Permitted.MaxVMs)
+	}
 	fmt.Fprintf(w, "  permitted:  %s\n", permitted)
 	for _, l := range []struct {
 		name   string
 		values []string
 	}{
 		{"copy to VMs from", s.Permitted.CopyTo}, {"copy from VMs to", s.Permitted.CopyFrom},
-		{"ISO files in", s.Permitted.ISO}, {"switches", s.Permitted.Switches},
+		{"ISO files in", s.Permitted.ISO}, {"switches", s.Permitted.Switches}, {"templates", s.Permitted.Templates},
 	} {
 		if len(l.values) != 0 {
 			fmt.Fprintf(w, "  %s: %s\n", l.name, strings.Join(l.values, ", "))

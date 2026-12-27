@@ -36,13 +36,57 @@ type Policy struct {
 	MaxCPU, MaxMemoryMB int
 	// Switches holds the names and IDs of the virtual switches that VMs may be connected to and disconnected from.
 	Switches []string
+
+	// AllowCreate permits creating VMs, and using and deleting the VMs that tweezers created.
+	AllowCreate bool
+	// Templates are the virtual disks that new VMs may start from.
+	Templates []Template
+	// MaxVMs is how many created VMs the host may have, and MaxDiskMB the largest empty disk. 0 means the default.
+	MaxVMs, MaxDiskMB int
+	// CreateDir is the folder for created VMs. Empty means a folder below the one of Hyper-V for virtual disks.
+	CreateDir string
+}
+
+// Template is a virtual disk with an installed system.
+type Template struct{ Name, Path string }
+
+// Limits of vm_create without --max-vms, --max-disk, --max-cpu and --max-memory.
+const (
+	DefaultMaxVMs         = 4
+	DefaultMaxDiskMB      = 64 << 10
+	DefaultCreateCPU      = 2
+	DefaultCreateMemoryMB = 4096
+)
+
+var templateName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// IsTemplateName reports whether name can name a template.
+func IsTemplateName(name string) bool { return templateName.MatchString(name) }
+
+// Template returns the allowed template with this name.
+func (p Policy) Template(name string) (Template, error) {
+	for _, t := range p.Templates {
+		if strings.EqualFold(t.Name, name) {
+			return t, nil
+		}
+	}
+	return Template{}, errors.New("this template is not allowed; vm_list returns the allowed ones, and the user can allow one with --allow-template")
 }
 
 // DefaultCopyLimitMB is the largest file that may be copied without --copy-limit.
 const DefaultCopyLimitMB = 1024
 
-// Allowed reports whether vm is on the allowlist.
+// Allowed reports whether vm is on the allowlist, or was created by tweezers while AllowCreate is set. The ID of a new
+// VM is not known when the server starts.
 func (p Policy) Allowed(vm worker.VM) bool {
+	if p.AllowCreate {
+		if vm.Created() {
+			return true
+		}
+		if vm.Unfinished() {
+			return false // another call is still building it, or it is what a failure left behind
+		}
+	}
 	for _, a := range p.AllowVMs {
 		if Means(a, vm) {
 			return true
@@ -52,6 +96,9 @@ func (p Policy) Allowed(vm worker.VM) bool {
 }
 
 var idForm = regexp.MustCompile(`^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
+
+// IsID reports whether s has the form of the ID of a VM or a switch.
+func IsID(s string) bool { return idForm.MatchString(s) }
 
 // Means reports whether nameOrID means vm. A value that has the form of an ID is compared only with IDs: a VM can
 // have the ID of another one as its name, and allowing that ID must not allow both.
@@ -159,6 +206,7 @@ var (
 	CPU      = Permission{option: "cpu"}
 	Memory   = Permission{option: "memory"}
 	Network  = Permission{option: "switch"}
+	Create   = Permission{option: "create"}
 )
 
 // Power returns the permission for one of PowerActions.
@@ -191,6 +239,8 @@ func (p Policy) Check(need Permission) error {
 		ok, what, option = p.MaxMemoryMB != 0, "changing the memory of a VM", "--max-memory with a size"
 	case "switch":
 		ok, what, option = len(p.Switches) != 0, "changing the network of a VM", "--allow-switch with the name of a switch"
+	case "create":
+		ok, what, option = p.AllowCreate, "creating and deleting VMs", "--allow-create"
 	}
 	if ok {
 		return nil
@@ -212,16 +262,32 @@ type Permitted struct {
 	MaxCPU      int      `json:"max_cpu" jsonschema:"most processors that vm_configure may set; 0: no change is permitted"`
 	MaxMemoryMB int      `json:"max_memory_mb" jsonschema:"most memory that vm_configure may set; 0: no change is permitted"`
 	Switches    []string `json:"switches" jsonschema:"virtual switches that vm_network may use"`
+
+	Create            bool     `json:"create" jsonschema:"vm_create, and vm_delete for created VMs"`
+	Templates         []string `json:"templates" jsonschema:"names of the templates for vm_create"`
+	MaxVMs            int      `json:"max_vms" jsonschema:"how many created VMs the host may have"`
+	MaxDiskGB         int      `json:"max_disk_gb" jsonschema:"largest empty disk of vm_create"`
+	CreateMaxCPU      int      `json:"create_max_cpu" jsonschema:"most processors of vm_create"`
+	CreateMaxMemoryMB int      `json:"create_max_memory_mb" jsonschema:"most memory of vm_create"`
 }
 
 // Permitted returns what p permits.
 func (p Policy) Permitted() Permitted {
 	list := func(s []string) []string { return append([]string{}, s...) } // JSON writes null for a nil slice
-	return Permitted{
+	out := Permitted{
 		Input: p.AllowInput, Exec: p.AllowExec, Power: p.AllowPower.Of(PowerActions), Checkpoint: p.AllowCheckpoint.Of(CheckpointActions),
 		CopyTo: list(p.CopyTo), CopyFrom: list(p.CopyFrom), CopyLimitMB: cmp.Or(p.CopyLimitMB, DefaultCopyLimitMB),
 		ISO: list(p.ISO), MaxCPU: p.MaxCPU, MaxMemoryMB: p.MaxMemoryMB, Switches: list(p.Switches),
+		Create: p.AllowCreate, Templates: []string{},
 	}
+	if p.AllowCreate {
+		for _, t := range p.Templates {
+			out.Templates = append(out.Templates, t.Name) // not the path, which an agent cannot use
+		}
+		out.MaxVMs, out.MaxDiskGB = cmp.Or(p.MaxVMs, DefaultMaxVMs), cmp.Or(p.MaxDiskMB, DefaultMaxDiskMB)>>10
+		out.CreateMaxCPU, out.CreateMaxMemoryMB = cmp.Or(p.MaxCPU, DefaultCreateCPU), cmp.Or(p.MaxMemoryMB, DefaultCreateMemoryMB)
+	}
+	return out
 }
 
 // ResolveCheckpoint returns the checkpoint that nameOrID names. Names are not unique.

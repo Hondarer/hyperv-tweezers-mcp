@@ -100,6 +100,8 @@ type operationResult struct {
 	changeResult
 	execResult
 	copyResult
+	createResult
+	deleteResult
 }
 
 // room returns an error when too many operations go on already.

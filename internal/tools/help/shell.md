@@ -15,6 +15,8 @@ tweezers call vm_exec vm=my-test-vm script=@check.ps1 --field stdout
 tweezers call vm_operation_status operation=NUMBER wait=true --field stdout
 tweezers call vm_copy_to vm=my-test-vm host_path=C:\work\setup.msi guest_path=C:\Temp\setup.msi
 tweezers call vm_wait vm=my-test-vm until=heartbeat --field reached
+tweezers call vm_create name=build-1 template=win11-clean
+tweezers call vm_delete vm=build-1
 ```
 
 ## Arguments

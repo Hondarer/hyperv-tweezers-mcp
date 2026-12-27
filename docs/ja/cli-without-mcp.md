@@ -156,6 +156,20 @@ tweezers call vm_exec vm=my-linux-vm script=@install.sh sudo=true --field stdout
 
 CodeBlock: Linux ゲストにファイルを送り、管理者としてスクリプトを実行する例
 
+### VM を作って使う例
+
+[作成を許可した](reference.md#作成の許可) セッションでは、VM を作り、使い終わったら削除できます。
+
+```shell
+tweezers call vm_create name=build-1 template=win11-clean
+tweezers call vm_power vm=build-1 action=start
+tweezers call vm_wait vm=build-1 until=exec --field reached
+tweezers call vm_exec vm=build-1 script=@build.ps1 --field stdout
+tweezers call vm_delete vm=build-1
+```
+
+CodeBlock: テンプレートから VM を作り、スクリプトを実行して削除する例
+
 ### 長い処理の結果
 
 50[秒] を超える処理は、[番号を返して続きます](tools.md#長い処理)。この場合は、番号を含む JSON を表示し、終了コード 3 で終わります。結果は、番号を使って受け取ります。
@@ -216,6 +230,7 @@ Table: 検証済みの範囲
 | `vm_wait` が時間内に届かない場合の終了コード 3 | 検証済 | 自動テスト |
 | `tweezers call` からの `vm_info`、`vm_dvd`、`vm_configure`、`vm_network`、`vm_copy_to`、`vm_copy_from` | 未検証 | 実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
 | Linux ゲストでの `tweezers call` からの `vm_exec` | 未検証 | 同上 |
+| `tweezers call` からの `vm_create` と `vm_delete` | 未検証 | 同上 |
 | `vm_operation_cancel` | 検証済 | 自動テスト。実機では MCP から確認 ([ツール リファレンス](tools.md#検証済みの範囲)) |
 | 昇格したセッションの、昇格していないシェルからの利用 | 検証済 | 同上。VM の一覧、画面の取得、画像の保存、許可していない操作の拒否、終了時の画像の削除を確認 |
 
