@@ -327,13 +327,15 @@ func TestOperationLimits(t *testing.T) {
 	if n := known(); n != maxResults-1 {
 		t.Errorf("%d older results are kept, want %d", n, maxResults-1)
 	}
+	// The time limits of all results end at about the same time, in any order.
+	ids = append(ids, out.Operation)
 	for range 100 {
-		if _, err = d.ops.find(out.Operation); err != nil {
+		if known() == 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if err == nil || known() != 0 {
+	if known() != 0 {
 		t.Errorf("results are kept for longer than %s", d.ops.keep)
 	}
 }
