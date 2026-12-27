@@ -29,3 +29,16 @@ jobs:
       # Trimming mistakes appear only when the published exe runs.
       - name: Self-test of the trimmed worker
         run: ./dist/tweezers-worker.exe --self-test
+
+  race:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The race detector needs cgo. gcc is part of the windows-latest image.
+      - name: Test with the race detector
+        run: go test -race -count=1 ./...
+        env:
+          CGO_ENABLED: 1

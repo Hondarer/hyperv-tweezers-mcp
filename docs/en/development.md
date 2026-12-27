@@ -178,7 +178,9 @@ There are no automated tests that use Hyper-V. For a check on a real machine, op
 
 ## CI
 
-`.github/workflows/ci.yml` runs the static checks, the tests, the build of both executables and the self-test on Windows, for pushes to `main` and for pull requests.
+`.github/workflows/ci.yml` runs the static checks, the tests, the build of both executables and the self-test on Windows, for pushes to `main` and for pull requests. The parallel job `race` runs the same tests with `go test -race`, which looks for data races between concurrent operations.
+
+To run `go test -race ./...` yourself, you need a C compiler such as gcc of mingw-w64, and the environment variable `CGO_ENABLED=1`.
 
 ## Releases
 
