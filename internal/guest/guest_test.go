@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,6 +72,56 @@ func TestScript(t *testing.T) {
 			}
 			if strings.TrimSpace(r.Stdout) != tt.stdout || !strings.Contains(r.Stderr, tt.stderr) || (tt.stderr == "") != (r.Stderr == "") || r.Failed != tt.failed || codes(r.ExitCode) != codes(tt.code) {
 				t.Errorf("got %+v, exit code %s", r, codes(r.ExitCode))
+			}
+		})
+	}
+}
+
+// Errors show the script and the positions of the caller, although "exit" was changed in it.
+func TestErrorPosition(t *testing.T) {
+	const fake = "function Invoke-Command { param([guid]$VMId, $Credential, $ArgumentList, $ScriptBlock)\n" +
+		"Start-Job -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList | Receive-Job -Wait -AutoRemoveJob }\n"
+	const long = "$null = 'a line that is longer than the eighty characters after which PowerShell usually starts a new one'; "
+	for _, tt := range []struct {
+		script      string
+		line, start int // of the error; 0 when it has no position in the script
+		quoted      string
+	}{
+		{`if ($false) { exit 3 }; Get-Item C:\nope`, 1, 25, `Get-Item C:\nope`},
+		{`Get-Item C:\nope; exit 3`, 1, 1, `Get-Item C:\nope`},
+		{`exit (Get-Item C:\nope)`, 1, 7, `Get-Item C:\nope`},
+		{`if ($false) { exit }; if ($false) { exit 1 }; throw "bad"`, 1, 47, `throw "bad"`},
+		{"if ($false) { exit }\r\nif ($false) { exit 1 }; Get-Item C:\\nope\r\nexit 4", 2, 25, `Get-Item C:\nope`},
+		{`function f { if ($false) { exit 1 }; Get-Item C:\nope }; f; exit 2`, 1, 38, `Get-Item C:\nope`},
+		{`function f { Write-Error "bad" }; f; exit 3`, 1, 35, "f"},
+		{`if ($false) { exit 3 }; Invoke-Expression 'Get-Item C:\nope'`, 1, 1, `Get-Item C:\nope`},
+		{long + `Write-Error "bad"; exit 3`, 0, 0, ""},
+		{"Write-Error \"bad\"\r\nif ($false) { exit }; exit 3", 0, 0, ""},
+		{`if ($false) { "no exit" }; Get-Item C:\nope`, 1, 28, `Get-Item C:\nope`},
+	} {
+		t.Run(tt.script, func(t *testing.T) {
+			t.Parallel()
+			r, err := runWith(t, fake, tt.script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Stderr == "" || strings.Contains(r.Stderr, "tweezersExit") {
+				t.Errorf("errors: %s", r.Stderr)
+			}
+			if tt.line == 0 {
+				if want := strings.ReplaceAll(tt.script, "\r\n", "\n") + " : bad\n"; !strings.HasPrefix(r.Stderr, want) {
+					t.Errorf("errors do not begin with the script: %s", r.Stderr)
+				}
+				return
+			}
+			line := strings.Split(tt.script, "\r\n")[tt.line-1]
+			if strings.HasPrefix(tt.script, "if ($false) { exit 3 }; Invoke-") {
+				line = tt.quoted // the text of Invoke-Expression is a script of its own
+			}
+			// The words before the numbers depend on the language of Windows.
+			want := fmt.Sprintf(`:%d [^\n]*:%d\n\+ %s\n\+ {%d}%s\n`, tt.line, tt.start, regexp.QuoteMeta(line), tt.start, strings.Repeat("~", len(tt.quoted)))
+			if !regexp.MustCompile(want).MatchString(r.Stderr) {
+				t.Errorf("no match of %s in %s", want, r.Stderr)
 			}
 		})
 	}

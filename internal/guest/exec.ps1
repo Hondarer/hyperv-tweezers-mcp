@@ -16,16 +16,41 @@ try {
         $global:tweezersExit = $null
         # "exit" ends this whole command. Its value is kept in a variable first, and "finally" still returns the
         # result.
+        $given = $script
+        $inserts = @()
         $tokens = $problems = $null
         $ast = [Management.Automation.Language.Parser]::ParseInput($script, [ref]$tokens, [ref]$problems)
         if (-not $problems) {
-            $inserts = foreach ($e in $ast.FindAll({ $args[0] -is [Management.Automation.Language.ExitStatementAst] }, $true)) {
+            $inserts = @(foreach ($e in $ast.FindAll({ $args[0] -is [Management.Automation.Language.ExitStatementAst] }, $true)) {
                 if ($e.Pipeline) {
                     @{ at = $e.Pipeline.Extent.StartOffset; text = '($global:tweezersExit = ' }
                     @{ at = $e.Pipeline.Extent.EndOffset; text = ')' }
                 } else { @{ at = $e.Extent.EndOffset; text = ' ($global:tweezersExit = 0)' } }
-            }
+            }) | Sort-Object { $_.at }
             foreach ($i in $inserts | Sort-Object { $_.at } -Descending) { $script = $script.Insert($i.at, $i.text) }
+        }
+        # Errors quote the script and tell a position in it. They get those of the script that the caller gave. Only a
+        # property that is not public tells the position in a form that can be converted. An error for which this does
+        # not work stays as it is.
+        $position = [Management.Automation.InvocationInfo].GetProperty('ScriptPosition', [Reflection.BindingFlags]'NonPublic, Public, Instance')
+        $format = {
+            param($e)
+            try {
+                $extent = $position.GetValue($e.InvocationInfo)
+                if ($inserts -and $extent.Text -and $extent.StartScriptPosition.GetFullScript() -ceq $script) {
+                    $ends = foreach ($o in $extent.StartOffset, $extent.EndOffset) {
+                        foreach ($i in $inserts) {
+                            if ($i.at + $i.text.Length -le $o) { $o -= $i.text.Length } elseif ($i.at -lt $o) { $o = $i.at }
+                        }
+                        $before = $given.Substring(0, $o) -split "`n"
+                        $line = ($given -split "`n")[$before.Count - 1].TrimEnd("`r")
+                        New-Object Management.Automation.Language.ScriptPosition '', $before.Count, ($before[-1].Length + 1), $line, $given
+                    }
+                    $e.InvocationInfo.DisplayScriptPosition = New-Object Management.Automation.Language.ScriptExtent $ends[0], $ends[1]
+                }
+            } catch { }
+            # Outside of functions, Write-Error quotes the whole script. The width keeps its lines in one piece.
+            ($e | Out-String -Width 4096).Trim().Replace($script, $given)
         }
         $out = New-Object Text.StringBuilder
         $errors = New-Object Text.StringBuilder
@@ -40,13 +65,13 @@ try {
                 elseif ($errors.Length -gt $limit) { }
                 # Lines that a program wrote to standard error arrive as error records too.
                 elseif ($_.FullyQualifiedErrorId -like 'NativeCommandError*') { & $addError $_.Exception.Message }
-                else { & $addError ($_ | Out-String).Trim() }
+                else { & $addError (& $format $_) }
             } | Out-String -Stream -Width 500 | ForEach-Object { if ($out.Length -le $limit) { $null = $out.AppendLine($_) } }
             $failed = $false
             $ended = $true
         } catch {
             $ended = $true
-            & $addError ($_ | Out-String).Trim()
+            & $addError (& $format $_)
         } finally {
             $code = $global:LASTEXITCODE
             if (-not $ended) {
