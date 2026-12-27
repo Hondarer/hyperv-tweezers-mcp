@@ -79,6 +79,14 @@ func TestPlace(t *testing.T) {
 	}
 }
 
+func TestUnused(t *testing.T) {
+	for _, dist := range []string{folder(t, map[string]string{front: "1", back: "2"}), folder(t, nil), filepath.Join(t.TempDir(), "missing")} {
+		if err := unused(dist); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestInUse(t *testing.T) {
 	self, err := os.ReadFile(os.Args[0])
 	if err != nil {
@@ -106,6 +114,9 @@ func TestInUse(t *testing.T) {
 			defer func() { stdin.Close(); cmd.Wait() }()
 			if line, _ := bufio.NewReader(stdout).ReadString('\n'); line != "running\n" {
 				t.Fatalf("the program: %q", line)
+			}
+			if err := unused(dist); err == nil || !strings.Contains(err.Error(), used+" is in use") {
+				t.Errorf("unused: %v", err)
 			}
 			for _, names := range [][]string{executables, {front}, {back}} {
 				if err := place(staging, dist, names); err == nil || !strings.Contains(err.Error(), used+" is in use") {

@@ -46,7 +46,7 @@ Table: make のターゲット
 | `make vet` | Go の静的検査を実行する |
 | `make worker-test` | `tweezers-worker.exe` を `dist/staging/` に作り、自己診断を実行する。`dist/` には置かない |
 | `make release VERSION=v20261223.0.0` | `dist/release/` にリリース用の zip と `SHA256SUMS` を作る |
-| `make clean` | ビルドの生成物を削除する |
+| `make clean` | ビルドの生成物を削除する。`dist/` の実行ファイルが使用中なら、何も削除せずに失敗する |
 
 実行ファイルは `dist/staging/` に作り、両方が使われていないことを確かめてから `dist/` に置きます。`dist/` の実行ファイルをエージェントやセッションが使っている間は、どちらも置き換えずに失敗します。片方だけが新しくなると、違う版の組み合わせで動いてしまうためです。使っているエージェントとセッションを終了してから、もう一度実行してください。
 
@@ -159,7 +159,7 @@ Table: テストの内容
 | `internal/vmfolder` | 作った VM のフォルダーの作成と確認、消すファイルの選び方、リンクをたどらないこと |
 | `internal/vmlock` | 同じプロセスと別のプロセスとの順番待ち |
 | `internal/worker` | `tweezers-worker` との通信、途中の行、要求の順番、時間切れ、取り消し、画面の変換 |
-| `scripts/place` | 両方の置き換え、使用中の場合と途中で失敗した場合に元のまま残ること |
+| `scripts/place` | 両方の置き換え、使用中かどうかの判定、使用中の場合と途中で失敗した場合に元のまま残ること |
 | `make worker-test` | 公開用にビルドした `tweezers-worker.exe` での WMI の呼び出し、ゲストの種類の判定、作成したチェックポイントを特定する処理、画面の比較、構成と DVD ドライブの処理 |
 
 `tweezers-worker.exe` は、使わないコードを取り除いて (トリミング) ビルドします。取り除きすぎた場合もビルドは成功し、実行したときに初めて失敗します。`worker/` を変えたら、必ず `make worker-test` を実行してください。
@@ -234,7 +234,7 @@ Table: 検証済みの範囲
 | 対象 | 状態 | 方法と環境 |
 | --- | --- | --- |
 | ビルド、テスト、自己診断 | 検証済 | CI (`windows-latest`) と Windows 11 |
-| `dist/` の実行ファイルが使用中の場合の `make build` と `make worker-test` | 検証済 | 自動テストと Windows 11 |
+| `dist/` の実行ファイルが使用中の場合の `make build`、`make worker-test`、`make clean` | 検証済 | 自動テストと Windows 11 |
 | データの競合の検出 | 検証済 | CI (`windows-latest`)。手元での実行は未確認 |
 | リリースの作成と来歴の証明 | 検証済 | GitHub Actions |
 | Windows 以外でのビルド | 未検証 | なし |

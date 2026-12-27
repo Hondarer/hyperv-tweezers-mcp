@@ -1,7 +1,8 @@
 // Command place moves newly built executables into dist/. The Makefile runs it.
 //
 // The two executables must come from the same build. While one of them runs, Windows does not let it be overwritten, and
-// replacing only the other one would leave a mix. So it changes nothing while either of them is in use.
+// replacing only the other one would leave a mix. So it changes nothing while either of them is in use. With -check, it
+// only looks whether that is so.
 package main
 
 import (
@@ -19,11 +20,17 @@ var executables = []string{"tweezers.exe", "tweezers-worker.exe"}
 var rename = os.Rename // replaced in tests
 
 func main() {
-	if len(os.Args) < 4 {
-		fmt.Fprintln(os.Stderr, "usage: place STAGING DIST NAME...")
+	var err error
+	switch {
+	case len(os.Args) == 3 && os.Args[1] == "-check":
+		err = unused(os.Args[2])
+	case len(os.Args) >= 4:
+		err = place(os.Args[1], os.Args[2], os.Args[3:])
+	default:
+		fmt.Fprintln(os.Stderr, "usage: place STAGING DIST NAME...\n       place -check DIST")
 		os.Exit(2)
 	}
-	if err := place(os.Args[1], os.Args[2], os.Args[3:]); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "place:", err)
 		os.Exit(1)
 	}
@@ -31,10 +38,8 @@ func main() {
 
 // place replaces the named files in dist with those in staging: all of them or none.
 func place(staging, dist string, names []string) error {
-	for _, name := range executables {
-		if err := free(filepath.Join(dist, name)); err != nil {
-			return err
-		}
+	if err := unused(dist); err != nil {
+		return err
 	}
 	var undo []func()
 	done := false
@@ -76,12 +81,22 @@ func place(staging, dist string, names []string) error {
 	return nil
 }
 
+// unused returns an error if one of the executables in dist runs.
+func unused(dist string) error {
+	for _, name := range executables {
+		if err := free(filepath.Join(dist, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // free returns an error if the program at path runs. A file that does not exist is free.
 func free(path string) error {
 	// What an interrupted run left behind.
 	for _, left := range []string{path + ".new", path + ".old"} {
 		if err := os.Remove(left); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%s cannot be deleted; end the programs that use it (agents and tweezers sessions) and repeat. Nothing was replaced: %w", left, err)
+			return fmt.Errorf("%s cannot be deleted; end the programs that use it (agents and tweezers sessions) and repeat. The executables are unchanged: %w", left, err)
 		}
 	}
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -91,7 +106,7 @@ func free(path string) error {
 	case errors.Is(err, os.ErrNotExist):
 		return nil
 	case errors.Is(err, windows.ERROR_SHARING_VIOLATION):
-		return fmt.Errorf("%s is in use. Nothing was replaced. End the agents and tweezers sessions that use it, and repeat", path)
+		return fmt.Errorf("%s is in use. The executables are unchanged. End the agents and tweezers sessions that use it, and repeat", path)
 	}
 	return err
 }

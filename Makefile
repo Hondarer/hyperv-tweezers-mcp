@@ -42,5 +42,7 @@ test:
 vet:
 	go vet ./...
 
+# rm deletes executables even while they run. A running server could not start its worker any more.
 clean:
+	go run ./scripts/place -check dist
 	rm -rf dist worker/bin worker/obj
